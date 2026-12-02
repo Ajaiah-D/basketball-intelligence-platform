@@ -24,6 +24,12 @@ from dashboard.lib.tables import Col, html_table
 DAYS_AHEAD = 7  # the upcoming list: today and the six days after it
 RECENT_GAMES = 10  # settled games listed under the track record
 DETAILS = "How the model works and how well-calibrated it is"
+# What each model version served, for the track record's per-version line
+# (ml/predict.py MODEL_VERSION). A version missing here shows by name only.
+MODEL_NOTES = {
+    "ridge-v1": "Elo ratings only",
+    "ridge-v2": "Elo, back-to-backs and recent form",
+}
 
 
 def today() -> date:
@@ -125,6 +131,26 @@ def _track_record(upcoming: pd.DataFrame) -> bool:
     for col, (label, value) in zip(st.columns(3), tiles, strict=True):
         col.markdown(T.kpi(label, value, help=glossary.TERMS[label]), unsafe_allow_html=True)
     st.caption(f"Settled games: {record['n']:,}")
+    by_model = predictions.track_record_by_model()
+    if len(by_model) > 1:
+        # The tiles cover every published pick; with more than one model
+        # version graded, each one's share is spelled out rather than mixed
+        # in silently.
+        parts = []
+        # pandas-stubs type each itertuples field as any scalar.
+        r: Any
+        for r in by_model.itertuples():
+            note = MODEL_NOTES.get(r.model_version)
+            games = f"{int(r.n):,} game{'' if int(r.n) == 1 else 's'}"
+            parts.append(
+                f"{r.model_version}{f' ({note})' if note else ''}: {games}, "
+                f"{float(r.accuracy) * 100:.1f}% accuracy, Brier {float(r.brier):.3f}"
+            )
+        st.caption(
+            "Each game is graded on the model's first pick for it. By model version: "
+            + "; ".join(parts)
+            + "."
+        )
     return True
 
 
@@ -137,9 +163,10 @@ def _details(settled: bool) -> None:
             "home court, into an expected "
             f"point margin{T.tip(glossary.TERMS['Predicted margin'])}, and a second "
             "step converts that margin into a "
-            f"win probability{T.tip(glossary.TERMS['Win probability'])}. Recent form "
-            "and rest days are not yet worked out for future games, so for now these "
-            "picks lean on ratings alone.",
+            f"win probability{T.tip(glossary.TERMS['Win probability'])}. Since "
+            "December 2026 the margin also weighs each team's form (its average "
+            "margin this season and over its last 10 games, as of the latest "
+            "results) and whether it is on the second night of a back-to-back.",
             unsafe_allow_html=True,
         )
         # calibration_bins is empty below its 50-game minimum: a chart of a

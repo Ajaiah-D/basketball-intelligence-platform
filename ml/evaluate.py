@@ -42,6 +42,17 @@ def track_record(con) -> dict:
     return evaluate(settled)
 
 
+def track_record_by_version(con) -> dict[str, dict]:
+    """track_record for each model version's graded games. A game belongs
+    to the version of its first prediction, so a model change never moves
+    games already predicted from the old version to the new one."""
+    settled = settled_predictions(con)
+    return {
+        str(version): evaluate(games)
+        for version, games in settled.groupby("model_version", sort=True)
+    }
+
+
 def calibration_table(con, bins: int = 10) -> pd.DataFrame:
     """Predicted probability against observed frequency, for a reliability plot."""
     settled = settled_predictions(con)
@@ -88,6 +99,18 @@ def main() -> None:
                 record["brier"],
                 record["margin_mae"],
             )
+            # The overall record mixes every model version's games; each
+            # version's own record is logged too, so a model change can be
+            # judged on the games it actually predicted first.
+            for version, part in track_record_by_version(con).items():
+                log.info(
+                    "  %s: %d games, accuracy=%.3f brier=%.3f margin_mae=%.1f",
+                    version,
+                    part["n"],
+                    part["accuracy"],
+                    part["brier"],
+                    part["margin_mae"],
+                )
     finally:
         con.close()
 

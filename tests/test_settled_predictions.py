@@ -298,3 +298,41 @@ def test_ml_and_the_dashboard_score_the_same_track_record(warehouse_copy):
     with duckdb.connect(str(path), read_only=True) as con:
         ml = evaluate.track_record(con)
     _assert_same_record(predictions.prediction_track_record(), ml)
+
+
+def _add_a_ridge_v2_game(path) -> None:
+    """g8, first predicted by ridge-v2 (a miss), and g1 predicted again by
+    ridge-v2 after its ridge-v1 pick: g1 stays ridge-v1's game."""
+    with duckdb.connect(str(path)) as con:
+        con.execute("""
+            insert into main.predictions values
+                ('v2a', 'ridge-v2', '2026-12-01 12:00', 'g8', '2026-27', '2026-12-02', 1, 2, 2.0, 0.56),
+                ('v2b', 'ridge-v2', '2026-12-01 12:00', 'g1', '2026-27', '2026-10-21', 1, 2, 5.0, 0.64)
+        """)
+        con.execute("insert into main_marts.fct_team_game values ('g8', -6, false, 98, 104)")
+    data_core.clear_caches()
+
+
+def test_the_track_record_splits_by_model_version(synthetic_warehouse):
+    _add_a_ridge_v2_game(synthetic_warehouse)
+    by_model = predictions.track_record_by_model().set_index("model_version")
+    assert by_model.index.tolist() == ["ridge-v1", "ridge-v2"]
+    assert by_model["n"].tolist() == [2, 1]
+    assert by_model.loc["ridge-v1", "accuracy"] == 1.0
+    assert by_model.loc["ridge-v2", "accuracy"] == 0.0
+    # The versions add up to the whole record, which keeps every game.
+    assert by_model["n"].sum() == predictions.prediction_track_record()["n"] == 3
+    # ml grades the same split the same way.
+    with duckdb.connect(str(synthetic_warehouse), read_only=True) as con:
+        ml = evaluate.track_record_by_version(con)
+    assert list(ml) == ["ridge-v1", "ridge-v2"]
+    for version, record in ml.items():
+        row = by_model.loc[version]
+        _assert_same_record({"n": int(row["n"]), **row.drop("n").to_dict()}, record)
+
+
+def test_no_track_record_by_model_without_the_mart(tmp_path):
+    path = tmp_path / "empty.duckdb"
+    duckdb.connect(str(path)).close()
+    with data_core.use_warehouse(path):
+        assert predictions.track_record_by_model().empty

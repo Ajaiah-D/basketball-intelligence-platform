@@ -30,7 +30,11 @@ import pandas as pd
 from core import paths
 from core.io import atomic_write_bytes
 
-MODEL_VERSION = "ridge-v1"
+# ridge-v1 (to 2026-12-01) was fit and served on Elo alone; ridge-v2 adds
+# back-to-backs and season and last-10 form (SERVED_COLUMNS). The history
+# keeps every version's rows; the track record grades each game on its
+# first prediction, whichever version made it, and shows the versions apart.
+MODEL_VERSION = "ridge-v2"
 
 # The table's columns, in order, with their DuckDB types. The CSV has
 # exactly these columns in this order, and the loader reads it with exactly
@@ -73,13 +77,41 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 
 log = logging.getLogger(__name__)
 
-# The subset of ml.features.FEATURE_COLUMNS that can actually be computed
-# for a game that has not been played yet. A scheduled game has no
-# mart_game_features row, so the rolling-form and rest features do not
-# exist for it; Elo is the one signal that carries forward honestly. The
-# production fit below uses exactly this list, so the model is fit on the
-# same columns it is served - see the comment in fit_and_predict for why
-# fitting on all 18 and zeroing 14 at serve time was worse.
+# The columns the production model is fit on and served with. A scheduled
+# game has no mart_game_features row, so its features are worked out
+# forward: Elo from ml.elo.current_ratings, rest and form from
+# ml.features.forward_features, which reproduces the mart's definitions
+# exactly (tests/test_forward_features.py). Form is the latest known as of
+# the run, so for a game several days out it is the team's form now, not
+# what it will be by tip-off; rest counts the slate's own earlier games, so
+# the second night of a back-to-back is one even before the first is played.
+#
+# Chosen by walk-forward (ml.train.walk_forward, Ridge(), from 2005-06,
+# 25,571 games through 2026-11-30), measured 2026-12-01:
+#
+#   columns (home and away of each)                     acc     Brier    MAE
+#   Elo only (ridge-v1)                                 0.6557  0.21427  10.092
+#   Elo + days_rest + back_to_back                      0.6585  0.21338  10.051
+#   Elo + back_to_back                                  0.6588  0.21335  10.049
+#   Elo + days_rest + b2b + season + last10 margin      0.6625  0.21213  10.002
+#   Elo + b2b + season + last10 margin (SERVED)         0.6620  0.21210  10.001
+#   Elo + b2b + season + last10 margin + win pct        0.6647  0.21191   9.995
+#   all 17 (every feature but is_neutral_site)          0.6644  0.21195   9.996
+#
+# Adding last5 margin or games played to the days_rest + b2b + season +
+# last10 set left Brier at 0.2121 (4 places).
+#
+# days_rest, last5 margin and games played add nothing over back_to_back,
+# season margin and last-10 margin, so they are left out. Season win pct is
+# the one column that helps on the whole backtest (Brier -0.0002), and it is
+# left out on purpose: before a team's first game it is null, the matrix
+# fills nulls with 0, and a 0 win pct means "winless", not "unknown" (a null
+# margin filled with 0 is neutral). It fits to about -6 points per unit for
+# the home side, so a team's first game against one that has played is
+# skewed by about 3 points: on those 80 games the backtest's Brier goes from
+# 0.229 to 0.247, and on the 2026-27 games so far from 0.2145 to 0.2179.
+# Adding it needs its own null handling (0.5 instead of 0 scored 0.21188),
+# in training and serving alike.
 #
 # is_neutral_site is deliberately NOT here, even though upcoming_slate()
 # selects it. Do not re-add it without reading this: the flag means two
@@ -97,7 +129,17 @@ log = logging.getLogger(__name__)
 # the two dbt models is real work and has not been done; until it is, the
 # model neither fits nor serves this column. Backtest confirms dropping
 # it costs nothing (Brier identical to four decimal places).
-SERVED_COLUMNS = ["home_elo_pre", "away_elo_pre", "elo_diff"]
+SERVED_COLUMNS = [
+    "home_elo_pre",
+    "away_elo_pre",
+    "elo_diff",
+    "home_back_to_back",
+    "away_back_to_back",
+    "home_season_margin",
+    "away_season_margin",
+    "home_last10_margin",
+    "away_last10_margin",
+]
 
 
 def upcoming_slate(con, through: date) -> pd.DataFrame:
@@ -269,12 +311,47 @@ def load_history(con, path: Path) -> int:
 # -- the run --------------------------------------------------------------------
 
 
+def slate_features(con, slate: pd.DataFrame) -> pd.DataFrame:
+    """`slate` (upcoming_slate's rows, one season) with every column the
+    model could be served: Elo, and ml.features' REST_COLUMNS and
+    FORM_COLUMNS worked out forward from the played games so far."""
+    from ml.elo import BASE_RATING, current_ratings
+    from ml.features import forward_features, load_played_games, load_played_results
+
+    # Seasons don't overlap and there is a months-long gap between them, so
+    # the 7-day slate window always falls inside exactly one season in
+    # practice - this is not expected to ever fire, but if the schedule ever
+    # did span two seasons in one window, taking the first would silently
+    # rate the second season's games against the wrong target season's
+    # regression.
+    target_seasons = slate["season"].unique()
+    if len(target_seasons) != 1:
+        raise ValueError(f"expected one season in the slate window, got {target_seasons!r}")
+    target_season = target_seasons[0]
+
+    # Elo is carried forward by ml.elo.current_ratings(): each team's actual
+    # current rating (post-last-game, and correctly regressed toward the
+    # mean if the target season hasn't started yet - e.g. opening night,
+    # when compute_elo's own season-transition regression never fires
+    # because it only runs while processing a row FROM the new season).
+    latest_elo = current_ratings(load_played_games(con), target_season)
+    rows = slate.copy()
+    rows["game_id"] = rows["game_id"].astype(str)
+    rows["home_elo_pre"] = rows["home_team_id"].map(latest_elo).fillna(BASE_RATING)
+    rows["away_elo_pre"] = rows["away_team_id"].map(latest_elo).fillna(BASE_RATING)
+    rows["elo_diff"] = rows["home_elo_pre"] - rows["away_elo_pre"]
+
+    # Rest and form are per season, so only this season's games matter.
+    played = load_played_results(con)
+    played = played[played["season"] == target_season]
+    return rows.merge(forward_features(played, rows), on="game_id", how="left")
+
+
 def fit_and_predict(con, through: date | None = None) -> pd.DataFrame:
     """Fit on every played game and predict the slate through `through`
     (default: THROUGH_DAYS_AHEAD from today). Returns stamped rows in table
     column order; empty when nothing is scheduled."""
-    from ml.elo import BASE_RATING, current_ratings
-    from ml.features import build_feature_frame, load_played_games
+    from ml.features import build_feature_frame
     from ml.train import margin_to_win_probability
 
     if through is None:
@@ -288,54 +365,22 @@ def fit_and_predict(con, through: date | None = None) -> pd.DataFrame:
     # methodology out of sample; this just needs the best model trainable on
     # everything known as of right now.
     #
-    # Scheduled games have no mart_game_features row of their own (that mart
-    # is built from games that have already been played), so most
-    # pre-tipoff features - rolling form, rest days - cannot be computed for
-    # them yet without a forward-looking feature pipeline this task does not
-    # build. Elo is the one feature that can be carried forward honestly:
-    # ml.elo.current_ratings() gives each team's actual current rating
-    # (post-last-game, and correctly regressed toward the mean if the target
-    # season hasn't started yet - e.g. opening night, when compute_elo's own
-    # season-transition regression never fires because it only runs while
-    # processing a row FROM the new season).
-    #
-    # So the fit uses SERVED_COLUMNS, not all of FEATURE_COLUMNS. This module
-    # used to fit on all 18 columns and then hard-zero the 14 it cannot
-    # compute at serve time. That is not merely information loss: the fitted
-    # coefficients assume all 18 carry real signal, so zeroing most of them
-    # feeds the model a systematically miscalibrated input. Fitting on the
-    # same reduced set that is actually served is better calibrated on every
-    # metric. Walk-forward from 2005-06 over 25,268 games, Ridge(alpha=1.0):
-    # fit-18-serve-4 gives Brier 0.2166, log loss 0.6229, margin MAE 10.13;
-    # fitting and serving the reduced set gives Brier 0.2142, log loss
-    # 0.6168, MAE 10.08. Still flagged in the task-10 report as the place to
-    # revisit once a real forward feature pipeline exists - the fix then is
-    # to widen SERVED_COLUMNS, which widens the fit with it.
+    # The fit uses SERVED_COLUMNS, exactly the columns the slate is served
+    # with. An earlier version fit on all 18 columns and hard-zeroed the 14
+    # it could not compute at serve time. That is not merely information
+    # loss: the fitted coefficients assume all 18 carry real signal, so
+    # zeroing most of them feeds the model a systematically miscalibrated
+    # input (walk-forward from 2005-06: Brier 0.2166 against 0.2142 for
+    # fitting and serving the same Elo columns). Nulls are filled with 0 in
+    # both, as ml.train.walk_forward does, so the backtest measures this.
     history = build_feature_frame(con)
     X_train = history[SERVED_COLUMNS].astype(float).fillna(0.0)
     from sklearn.linear_model import Ridge
 
     model = Ridge().fit(X_train, history["margin"].astype(float))
 
-    games = load_played_games(con)
-    # Seasons don't overlap and there is a months-long gap between them, so
-    # the 7-day slate window always falls inside exactly one season in
-    # practice - this is not expected to ever fire, but if the schedule ever
-    # did span two seasons in one window, taking the first would silently
-    # rate the second season's games against the wrong target season's
-    # regression.
-    target_seasons = slate["season"].unique()
-    if len(target_seasons) != 1:
-        raise ValueError(f"expected one season in the slate window, got {target_seasons!r}")
-    target_season = target_seasons[0]
-    latest_elo = current_ratings(games, target_season)
-
-    rows = slate.copy()
-    rows["home_elo_pre"] = rows["home_team_id"].map(latest_elo).fillna(BASE_RATING)
-    rows["away_elo_pre"] = rows["away_team_id"].map(latest_elo).fillna(BASE_RATING)
-    rows["elo_diff"] = rows["home_elo_pre"] - rows["away_elo_pre"]
+    rows = slate_features(con, slate)
     X_slate = rows[SERVED_COLUMNS].astype(float).fillna(0.0)
-
     rows["predicted_margin"] = model.predict(X_slate)
     rows["win_probability"] = margin_to_win_probability(rows["predicted_margin"])
     return stamp_predictions(rows)

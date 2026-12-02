@@ -167,6 +167,34 @@ def prediction_track_record() -> dict:
     }
 
 
+_BY_MODEL_COLUMNS = ["model_version", "n", "accuracy", "brier", "margin_mae"]
+
+
+def track_record_by_model() -> pd.DataFrame:
+    """prediction_track_record's numbers for each model version, in the
+    order the versions started grading: model_version, n, accuracy, brier
+    and margin_mae. A game counts for the version of its first prediction
+    (the mart's rule), so when the model changes, the games already
+    predicted by the old one stay its games. Empty when nothing has settled
+    or the warehouse predates the mart."""
+    if not settled_available():
+        return pd.DataFrame(columns=_BY_MODEL_COLUMNS)
+    return q(
+        """
+        select
+            model_version,
+            count(*) as n,
+            count_if((win_probability >= ?) = home_won) / count(*) as accuracy,
+            avg(power(win_probability - home_won::double, 2)) as brier,
+            avg(abs(predicted_margin - margin)) as margin_mae
+        from main_marts.mart_settled_predictions
+        group by model_version
+        order by min(game_date), model_version
+        """,
+        (HOME_PICK_THRESHOLD,),
+    )
+
+
 def recent_settled_predictions(n: int = 20) -> pd.DataFrame:
     """The latest graded predictions, newest first: who played, the final
     score, what the model said and whether it called the winner. Empty when

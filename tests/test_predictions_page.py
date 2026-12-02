@@ -554,3 +554,28 @@ def coin_flip_db(tmp_path, add_settled_mart):
     _add_settled_games(path, [0.5], [True])
     with data_core.use_warehouse(path):
         yield path
+
+
+def test_one_model_version_has_no_per_version_line(with_predictions_db, monkeypatch):
+    at = _run(monkeypatch)
+    assert "By model version" not in " ".join(c.value for c in at.caption)
+
+
+def test_two_model_versions_are_shown_apart(with_predictions_db, monkeypatch):
+    with duckdb.connect(str(with_predictions_db)) as con:
+        con.execute("""
+            insert into predictions values
+                ('v2', 'ridge-v2', '2026-09-10 12:00:00', 'g_v2', '2026-27',
+                 '2026-09-12', 1610612738, 1610612747, -3.0, 0.41)
+        """)
+        con.execute("""
+            insert into main_staging.stg_schedule values
+                ('g_v2', '2026-09-12', '2026-09-12 23:00:00', 'BOS', 'NYK', 3)
+        """)
+        con.execute("insert into main_marts.fct_team_game values ('g_v2', -2.0, false, 100, 102)")
+    data_core.clear_caches()
+    at = _run(monkeypatch)
+    captions = " ".join(c.value for c in at.caption)
+    assert "Settled games: 2" in captions
+    assert "ridge-v1 (Elo ratings only): 1 game, 100.0% accuracy" in captions
+    assert "ridge-v2 (Elo, back-to-backs and recent form): 1 game, 100.0% accuracy" in captions

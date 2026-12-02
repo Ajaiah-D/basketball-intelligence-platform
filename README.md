@@ -261,9 +261,16 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   settle: accuracy, Brier score and margin error, a calibration chart (how
   often a 70% favorite actually won) in a collapsed section, and the 10 most
   recent results with ✓/✗, all read from the `mart_settled_predictions`
-  mart. Later games are on the Schedule page. Currently Elo ratings only: rolling-form features
-  (recent record, rest days) aren't computed for future games yet, so treat
-  it as a first pass rather than the model's intended accuracy
+  mart. Later games are on the Schedule page. The model (`ridge-v2`, from
+  December 2026) weighs Elo ratings, each team's average margin this season
+  and over its last 10 games, and whether it is on the second night of a
+  back-to-back. For a scheduled game these are worked out forward
+  (`ml/features.py`, held to the feature mart's exact values by a parity
+  test): form as of the latest results, and back-to-backs from the schedule,
+  so a team playing tomorrow and the day after is on one in the second game.
+  Each game is graded on its first prediction, and once two model versions
+  have graded games the track record shows each one's numbers too
+  (`ridge-v1`, to December 2026, used Elo alone)
 - **Arcade**: games on top of the full history. *Higher or Lower* (which
   player-season averaged more, streak scoring), *Mystery Player* (identify a
   notable season from progressively revealed clues) and *Build a team*:
@@ -410,10 +417,10 @@ explains why it works this way.
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
 - [x] dbt staging (16 models), intermediate (1) and marts (16), plus salary
-      cap history and team code seeds; 161 dbt tests and 1,109 pytest cases.
+      cap history and team code seeds; 161 dbt tests and 1,148 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
-      era the tests check; the 18 tests that need all seasons are marked
+      era the tests check; the 27 tests that need all seasons are marked
       `full_warehouse` and run locally only
 - [x] Advanced metrics: per-possession ratings, usage and rate stats, four
       factors; shown on Players (All players > Advanced, and the Player tab)
@@ -423,8 +430,9 @@ explains why it works this way.
       rebound or turnover data
 - [x] Team payroll and per-player salaries vs salary cap, luxury tax and apron
       lines (Basketball-Reference, 1984-85 on; Finances page)
-- [x] Game predictions: Elo ratings feeding a ridge model, evaluated with a
-      walk-forward backtest (`ml/`; Predictions page). The public track record
+- [x] Game predictions: Elo ratings, recent form and back-to-backs feeding
+      a ridge model, evaluated with a walk-forward backtest (`ml/`;
+      Predictions page). The public track record
       starts with the 2026-27 season and grades each game once it is played
 - [x] Arcade team builder: a player impact model (ridge on on-court
       plus-minus, era-relative box-score rates) and a numpy season and playoff

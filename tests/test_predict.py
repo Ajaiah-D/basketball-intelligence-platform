@@ -302,3 +302,55 @@ def test_a_refused_append_fails_the_step_with_its_reason(run_main, caplog):
 def test_an_empty_slate_writes_nothing(run_main):
     assert run_main["go"](run_main["batch"].iloc[0:0]) == []
     assert not run_main["history"].exists()
+
+
+# -- serving the model on the real schedule -------------------------------------
+
+
+@pytest.fixture(scope="module")
+def season_slate(con):
+    """Every scheduled regular-season game left in the warehouse."""
+    slate = predict.upcoming_slate(con, datetime(2100, 1, 1).date())
+    if slate.empty:
+        pytest.skip("no scheduled games in this warehouse")
+    return slate[slate["season"] == slate["season"].iloc[0]]
+
+
+def test_the_slate_gets_every_served_column(con, season_slate):
+    rows = predict.slate_features(con, season_slate)
+    assert len(rows) == len(season_slate)
+    assert rows["game_id"].is_unique
+    assert set(predict.SERVED_COLUMNS) <= set(rows.columns)
+    assert rows[["home_elo_pre", "away_elo_pre"]].notna().all().all()
+    assert rows["home_back_to_back"].notna().all()
+
+
+def test_a_team_on_consecutive_scheduled_days_is_on_a_back_to_back(con, season_slate):
+    rows = predict.slate_features(con, season_slate)
+    rows["game_date"] = pd.to_datetime(rows["game_date"])
+    sides = pd.concat(
+        [
+            rows[["game_id", "game_date", "home_team_id", "home_back_to_back"]].set_axis(
+                ["game_id", "game_date", "team_id", "b2b"], axis=1
+            ),
+            rows[["game_id", "game_date", "away_team_id", "away_back_to_back"]].set_axis(
+                ["game_id", "game_date", "team_id", "b2b"], axis=1
+            ),
+        ]
+    )
+    # Team id 0 is the schedule's placeholder for a game whose teams aren't
+    # known yet (NBA Cup knockouts), not a team.
+    sides = sides[sides["team_id"] > 0].sort_values(["team_id", "game_date"])
+    gap = sides.groupby("team_id")["game_date"].diff().dt.days
+    following = gap.notna()
+    assert following.any()
+    assert (sides.loc[following, "b2b"] == (gap[following] == 1)).all()
+
+
+def test_fit_and_predict_serves_the_new_model(con, season_slate):
+    through = pd.Timestamp(season_slate["game_date"].min()).date() + pd.Timedelta(days=6)
+    out = predict.fit_and_predict(con, through)
+    assert len(out) > 0
+    assert set(out["model_version"]) == {MODEL_VERSION} == {"ridge-v2"}
+    assert out["predicted_margin"].notna().all()
+    assert out["win_probability"].between(0, 1).all()
