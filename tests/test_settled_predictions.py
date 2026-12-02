@@ -331,6 +331,22 @@ def test_the_track_record_splits_by_model_version(synthetic_warehouse):
         _assert_same_record({"n": int(row["n"]), **row.drop("n").to_dict()}, record)
 
 
+def test_a_placeholder_pick_is_not_graded(synthetic_warehouse):
+    # g9 was first predicted while the feed listed it as team 0 vs team 0
+    # (an NBA Cup knockout game), then again once the teams were known.
+    with duckdb.connect(str(synthetic_warehouse)) as con:
+        con.execute("""
+            insert into main.predictions values
+                ('p0', 'ridge-v1', '2026-11-27 12:00', 'g9', '2026-27', '2026-12-04', 0, 0, 3.25, 0.60),
+                ('p1', 'ridge-v2', '2026-12-02 12:00', 'g9', '2026-27', '2026-12-04', 1, 2, -1.5, 0.46)
+        """)
+        con.execute("insert into main_marts.fct_team_game values ('g9', -3, false, 101, 104)")
+    data_core.clear_caches()
+    settled = predictions.settled_predictions().set_index("game_id")
+    assert settled.loc["g9", "model_version"] == "ridge-v2"
+    assert settled.loc["g9", "win_probability"] == 0.46
+
+
 def test_no_track_record_by_model_without_the_mart(tmp_path):
     path = tmp_path / "empty.duckdb"
     duckdb.connect(str(path)).close()

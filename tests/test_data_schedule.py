@@ -144,7 +144,12 @@ def test_the_real_2026_27_schedule(con):
         "select count(*) from main_staging.stg_schedule where season = ? and is_regular_season",
         [UPCOMING_SEASON],
     ).fetchone()[0]
-    assert len(games) == regular == 1206
+    # The summer schedule has 1,200 games plus the NBA Cup knockout games
+    # as team-0 placeholders (1,206 in October). Once the group stage ends
+    # the NBA adds each team's remaining games, up to the full 1,230
+    # (30 teams x 82 / 2), so the count grows during the season.
+    assert len(games) == regular
+    assert 1200 <= regular <= 1230
     assert games["game_id"].is_unique
     game = _game(games, BOS_NYK)
     assert (game["home"], game["away"]) == ("BOS", "NYK")

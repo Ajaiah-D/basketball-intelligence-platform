@@ -49,6 +49,11 @@ with first_prediction as (
             partition by game_id order by predicted_at, prediction_id
         ) as attempt
     from {{ predictions }}
+    -- Placeholder picks are not graded. Before 2026-12-01 the model also
+    -- predicted NBA Cup knockout games while the feed still listed them as
+    -- team 0 vs team 0; those rows stay in the append-only history, but the
+    -- game is graded on its first prediction made with both teams known.
+    where home_team_id <> 0 and away_team_id <> 0
 )
 
 select

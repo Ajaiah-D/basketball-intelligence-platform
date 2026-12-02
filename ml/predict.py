@@ -146,13 +146,20 @@ def upcoming_slate(con, through: date) -> pd.DataFrame:
     """Scheduled, not-yet-played REGULAR SEASON games up to and including
     `through`. game_status = 1 alone would also include preseason -
     Task 8 found the schedule feed needs is_regular_season to separate
-    them (gameStatus doesn't carry a game-type distinction)."""
+    them (gameStatus doesn't carry a game-type distinction).
+
+    A game whose teams are not decided yet is left out: the NBA Cup's
+    knockout games are in the feed as team 0 vs team 0 until the group
+    stage ends. A pick for "home team by Elo's home edge" between two
+    unknown teams says nothing, and it would be the first prediction the
+    track record grades. The game is predicted once both teams are known."""
     return con.execute(
         """
         select season, game_id, game_date, home_team_id, away_team_id,
                is_neutral_site
         from main_staging.stg_schedule
         where game_status = 1 and is_regular_season and game_date <= ?
+          and home_team_id <> 0 and away_team_id <> 0
         order by game_date, game_id
         """,
         [through],

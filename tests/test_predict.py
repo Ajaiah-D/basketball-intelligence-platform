@@ -316,6 +316,13 @@ def season_slate(con):
     return slate[slate["season"] == slate["season"].iloc[0]]
 
 
+def test_the_slate_leaves_out_games_without_both_teams(season_slate):
+    # NBA Cup knockout games sit in the feed as team 0 vs team 0 until the
+    # group stage ends.
+    assert (season_slate["home_team_id"] != 0).all()
+    assert (season_slate["away_team_id"] != 0).all()
+
+
 def test_the_slate_gets_every_served_column(con, season_slate):
     rows = predict.slate_features(con, season_slate)
     assert len(rows) == len(season_slate)
