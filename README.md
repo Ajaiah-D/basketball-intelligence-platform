@@ -417,7 +417,7 @@ explains why it works this way.
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
 - [x] dbt staging (16 models), intermediate (1) and marts (16), plus salary
-      cap history and team code seeds; 161 dbt tests and 1,158 pytest cases.
+      cap history and team code seeds; 161 dbt tests and 1,161 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
       era the tests check; the 27 tests that need all seasons are marked
