@@ -3,11 +3,16 @@ era. A radar of eight percentiles (each player ranked among the qualified
 players of his own season, so a 1996 season and a 2026 season sit on the
 same footing) and the per-game line side by side.
 
-The tab shows numbers and never calls a winner. Each side is a name search
-plus a pick of that name's player-seasons; with the search empty the pick is
-the sidebar season's top scorers. Side A opens on the player open in the
-Player tab, at his season there, and side B on the top scorer who isn't him;
-with nobody chosen the tab opens on the season's top two.
+The tab shows numbers and never calls a winner. Each side is one searchable
+box of every player in the warehouse (the page search's list) and, beside
+it, a box of that player's seasons. With nobody chosen the tab opens on the
+sidebar season's top two scorers.
+
+Side A is the page's player. It opens on the player the Player tab shows,
+at his season there, and follows him when another tab or the search picks
+someone new; picking a player or a season on side A makes that the page's
+player (search.choose_player) without leaving the tab. Side B is the reader's
+own and opens on the season's top scorer who isn't side A.
 """
 
 import html
@@ -20,20 +25,21 @@ from core.fmt import ordinal
 from dashboard.lib import glossary, viz, viz_compare
 from dashboard.lib import state as shared_state
 from dashboard.lib import theme as T
-from dashboard.lib.data import diagnosis, players, seasons
+from dashboard.lib.data import diagnosis, seasons
 from dashboard.views.players.player import picked_player
 from dashboard.views.players.scatter import METRICS, format_value
-from dashboard.views.players.search import PLAYER_ID_KEY
+from dashboard.views.players.search import PLAYER_ID_KEY, choose_player, player_labels
 
+# Each side's player box (a player_id) and season box.
 A_KEY = "players_compare_a"
 B_KEY = "players_compare_b"
-A_SEARCH_KEY = "players_compare_a_search"
-B_SEARCH_KEY = "players_compare_b_search"
-
-# The picks offered with no search: this many of the season's top scorers.
-TOP_SCORERS = 20
-# A search lists at most this many player-seasons, newest first.
-MAX_MATCHES = 60
+A_SEASON_KEY = "players_compare_a_season"
+B_SEASON_KEY = "players_compare_b_season"
+# The page's player as side A last took him or gave him, (season,
+# player_id). A different page's player on a later run means another tab or
+# the search chose him, and side A moves to him; side A's own pick is stored
+# here as it is made, so it never reads as such a change.
+A_SYNCED_KEY = "players_compare_a_synced"
 # Fewer spokes than this is a line or a wedge, not a shape to compare.
 MIN_SPOKES = 3
 
@@ -81,17 +87,6 @@ STAT_LINE = (
 )
 
 
-def pick_id(season: str, player_id: int) -> str:
-    """The pick box's value for one player-season."""
-    return f"{season}|{int(player_id)}"
-
-
-def parse_pick(pick: str) -> tuple[str, int]:
-    """(season, player_id) from a pick_id."""
-    season, player_id = pick.split("|")
-    return season, int(player_id)
-
-
 def available_axes(rows: list[pd.Series]) -> tuple[list[RadarAxis], dict[str, list[str]]]:
     """The spokes every one of `rows` has a percentile for, and the names of
     those it lacks by season ({"1984-85": ["Rebounding", ...]}). A spoke
@@ -122,8 +117,8 @@ def available_axes(rows: list[pd.Series]) -> tuple[list[RadarAxis], dict[str, li
 SIDE_COLORS = (T.SERIES[0], T.SERIES[1])
 
 
-def _label(row: pd.Series) -> str:
-    return f"{row['player']} · {row['season']} · {row['team_label']}"
+def _sidebar() -> str:
+    return st.session_state.get(shared_state.SEASON_KEY) or seasons.seasons()[0]
 
 
 def scope_pick() -> tuple[str, int] | None:
@@ -132,72 +127,134 @@ def scope_pick() -> tuple[str, int] | None:
     shows a default, which the Compare tab doesn't follow)."""
     if st.session_state.get(PLAYER_ID_KEY) is None:
         return None
-    sidebar = st.session_state.get(shared_state.SEASON_KEY) or seasons.seasons()[0]
-    picked = picked_player(None, sidebar)
+    picked = picked_player(None, _sidebar())
     return None if picked is None else (picked.season, picked.player_id)
+
+
+def default_season(player_id: int, sidebar_season: str) -> str | None:
+    """The season a side opens on for `player_id`: the sidebar's if he
+    played it, else his latest; None when the compare data has none."""
+    played = diagnosis.compare_seasons(player_id)
+    if not played:
+        return None
+    return sidebar_season if sidebar_season in played else played[0]
+
+
+def _share(season: str, player_id: int) -> None:
+    """Make side A's player-season the page's player, at Season scope, and
+    note it as in step, so side A doesn't take it as someone else's pick."""
+    choose_player(player_id, season)
+    st.session_state[A_SYNCED_KEY] = (season, player_id)
+
+
+def _on_player(key: str, season_key: str) -> None:
+    """A player box's on_change: his season box goes back to his default
+    season, and on side A the pick becomes the page's player. Callbacks run
+    before the widgets are drawn again, so writing the season box's key is
+    allowed here."""
+    player_id = st.session_state.get(key)
+    if player_id is None:
+        return
+    season = default_season(int(player_id), _sidebar())
+    if season is None:
+        st.session_state.pop(season_key, None)
+        return
+    st.session_state[season_key] = season
+    if key == A_KEY:
+        _share(season, int(player_id))
+
+
+def _on_a_season() -> None:
+    """Side A's season box's on_change: that season becomes the page's."""
+    player_id = st.session_state.get(A_KEY)
+    season = st.session_state.get(A_SEASON_KEY)
+    if player_id is not None and season is not None:
+        _share(str(season), int(player_id))
+
+
+def _defaults(sidebar_season: str, scope: tuple[str, int] | None) -> dict[str, tuple[str, int]]:
+    """Where each side opens, as (season, player_id): A on the scope player,
+    else the season's top scorer; B on the season's top scorer who isn't A.
+    A side is missing when the season has no qualified scorer to open on."""
+    top = [int(pid) for pid in diagnosis.top_scorers(sidebar_season, 2)["player_id"]]
+    opened: dict[str, tuple[str, int]] = {}
+    if scope is not None:
+        opened["A"] = scope
+    elif top:
+        opened["A"] = (sidebar_season, top[0])
+    a_id = opened["A"][1] if "A" in opened else None
+    b_id = next((pid for pid in top if pid != a_id), top[0] if top else None)
+    if b_id is not None:
+        opened["B"] = (sidebar_season, b_id)
+    return opened
+
+
+def _follow_scope(scope: tuple[str, int] | None) -> None:
+    """Move side A to the page's player when something else chose him since
+    side A last took or gave him, so a box value left from an earlier visit
+    never wins over a newer pick. Runs before side A is drawn, so the writes
+    are allowed and reach the browser with the boxes."""
+    if scope is None or scope == st.session_state.get(A_SYNCED_KEY):
+        return
+    st.session_state[A_SYNCED_KEY] = scope
+    st.session_state[A_KEY] = scope[1]
+    st.session_state[A_SEASON_KEY] = scope[0]
 
 
 def _picker(
     side: str,
     key: str,
-    search_key: str,
+    season_key: str,
+    labels: dict[int, str],
     sidebar_season: str,
-    scope: tuple[str, int] | None = None,
+    opened: tuple[str, int] | None,
 ) -> tuple[str, int] | None:
-    """One side: the search box and the pick of matching player-seasons.
-    With the search empty and a `scope` player-season (the Player tab's),
-    side A lists him first and opens on him, and side B opens on the first
-    top scorer who isn't him. Returns (season, player_id), or None when
-    nothing matches the search."""
-    search = st.text_input(
-        f"Player {side}",
-        key=search_key,
-        placeholder="Search any player",
-        help="Leave blank to pick from the season's top scorers",
-    ).strip()
-    rows = (
-        players.player_seasons_matching(search, MAX_MATCHES)
-        if search
-        else diagnosis.top_scorers(sidebar_season, TOP_SCORERS)
-    )
-    scope_id = None
-    if scope is not None and not search:
-        scope_id = pick_id(*scope)
-        if side == "A":
-            rows = pd.concat([diagnosis.compare_pick(*scope), rows], ignore_index=True)
-    labels = {pick_id(r["season"], r["player_id"]): _label(r) for _, r in rows.iterrows()}
-    options = list(labels)
-    # A pick the new search no longer lists goes back to the default.
-    if st.session_state.get(key) not in options:
+    """One side: a searchable box of every player and, beside it, a narrow
+    box of his seasons, newest first. `opened` is where the side starts
+    while it holds no player. Returns (season, player_id), or None when the
+    side has no player-season to show.
+
+    Both boxes take their value from session state, set here before they
+    are drawn and never passed as a default (index stays 0, or None when
+    there is nobody to open on), so Streamlit has no default to warn about
+    alongside it."""
+    if st.session_state.get(key) not in labels:
         st.session_state.pop(key, None)
-    if not options:
-        st.caption(f'No player matches "{search}".')
+        if opened is not None:
+            st.session_state[key] = opened[1]
+            st.session_state[season_key] = opened[0]
+    name_col, season_col = st.columns([3, 1], vertical_alignment="bottom")
+    with name_col:
+        player_id = st.selectbox(
+            f"Player {side}",
+            list(labels),
+            index=0 if key in st.session_state else None,
+            format_func=labels.__getitem__,
+            placeholder="Search any player",
+            # Substring, as the page search matches (search.render_search).
+            filter_mode="contains",
+            key=key,
+            on_change=_on_player,
+            args=(key, season_key),
+        )
+    if player_id is None:
         return None
-    st.session_state.setdefault(key, options[_default_index(side, options, scope_id, search)])
-    pick = st.selectbox(
-        f"Player-season {side}",
-        options,
-        key=key,
-        format_func=labels.__getitem__,
-        label_visibility="collapsed",
-    )
-    if search and len(options) == MAX_MATCHES:
-        st.caption(f"The newest {MAX_MATCHES} matches. Add more of the name to narrow it.")
-    return parse_pick(pick)
-
-
-def _default_index(side: str, options: list[str], scope_id: str | None, search: str) -> int:
-    """Where a side opens. A search opens on its first match. Otherwise,
-    with a scope player, A opens on him (listed first when the mart has
-    him) and B on the first option that isn't him; with none, the season's
-    top two: A the first, B the second."""
-    if search:
-        return 0
-    if scope_id is not None:
-        if side == "A":
-            return 0
-        return next((i for i, o in enumerate(options) if o != scope_id), 0)
-    return 1 if side == "B" and len(options) > 1 else 0
+    played = diagnosis.compare_seasons(int(player_id))
+    if not played:
+        season_col.caption("No seasons to compare")
+        return None
+    # A season he has no line in (the page's player at a season the compare
+    # data lacks, or a value left from another player) goes to his default.
+    if st.session_state.get(season_key) not in played:
+        st.session_state[season_key] = default_season(int(player_id), sidebar_season)
+    with season_col:
+        season = st.selectbox(
+            "Season",
+            played,
+            key=season_key,
+            on_change=_on_a_season if side == "A" else None,
+        )
+    return str(season), int(player_id)
 
 
 def _who(row: pd.Series, color: str) -> str:
@@ -288,14 +345,17 @@ def render_compare() -> None:
     if not diagnosis.percentiles_available():
         st.info("The player compare arrives with the next data refresh.")
         return
-    sidebar = st.session_state.get(shared_state.SEASON_KEY) or seasons.seasons()[0]
+    sidebar = _sidebar()
     scope = scope_pick()
+    _follow_scope(scope)
+    opened = _defaults(sidebar, scope)
+    labels = player_labels()
     left, right = st.columns(2)
     with left:
-        a_pick = _picker("A", A_KEY, A_SEARCH_KEY, sidebar, scope)
+        a_pick = _picker("A", A_KEY, A_SEASON_KEY, labels, sidebar, opened.get("A"))
         a_head = st.container()
     with right:
-        b_pick = _picker("B", B_KEY, B_SEARCH_KEY, sidebar, scope)
+        b_pick = _picker("B", B_KEY, B_SEASON_KEY, labels, sidebar, opened.get("B"))
         b_head = st.container()
     if a_pick is None or b_pick is None:
         st.info("Pick a player-season on each side to compare them.")

@@ -281,8 +281,8 @@ def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
 
 def top_scorers(season: str, limit: int) -> pd.DataFrame:
     """The `limit` qualified players in `season` with the most points per
-    game, best first: the player_id, season, player, team (his last),
-    team_label and points_per_game the Compare tab's pickers list."""
+    game, best first: player_id, season, player, team (his last), team_label
+    and points_per_game. The Compare tab opens on the top two."""
     return q(
         """
         select
@@ -301,24 +301,20 @@ def top_scorers(season: str, limit: int) -> pd.DataFrame:
     )
 
 
-def compare_pick(season: str, player_id: int) -> pd.DataFrame:
-    """One player-season as a Compare picker row (the columns top_scorers
-    gives), qualified or not; empty when the percentiles mart has no such
-    row."""
-    return q(
+def compare_seasons(player_id: int) -> list[str]:
+    """The seasons the Compare tab can show for `player_id` (those the
+    percentiles mart has a row for, qualified or not), newest first; empty
+    for a player it doesn't hold."""
+    df = q(
         """
-        select
-            player_id,
-            season,
-            player_name  as player,
-            team_abbreviation as team,
-            team_label,
-            points_per_game
+        select season
         from main_marts.mart_player_percentiles
-        where season = ? and player_id = ?
+        where player_id = ?
+        order by season desc
         """,
-        (season, int(player_id)),
+        (int(player_id),),
     )
+    return df["season"].tolist()
 
 
 def compare_line(season: str, player_id: int) -> pd.Series | None:

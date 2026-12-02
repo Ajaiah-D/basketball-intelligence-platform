@@ -7,8 +7,10 @@ his most recent season.
 
 open_player is how anything on the page (the search, a click on an All
 players row, a preset from the Teams page) chooses the player: it sets the
-keys the Player tab reads and queues that tab. The tab key lives here, not
-in the package __init__, so table.py and this module don't import the page.
+keys the Player tab reads (choose_player) and queues that tab. The Compare
+tab's side A calls choose_player alone, so the player follows it without
+the page leaving Compare. The tab key lives here, not in the package
+__init__, so table.py and this module don't import the page.
 """
 
 from __future__ import annotations
@@ -31,18 +33,26 @@ PLAYER_SCOPE_KEY = "players_player_scope"
 SEARCH_KEY = "players_search"
 
 
-def open_player(player_id: int, season: str, career: bool = False) -> None:
-    """Show `player_id` at `season` on the Player tab (his career when
-    `career`) and switch to that tab. From then on he follows the sidebar
-    season to any season he played (player.picked_player). Call it from a widget
-    callback, or from the page body before the tabs are drawn; anywhere else
-    needs a st.rerun() after it (lib.tabs.open_tab)."""
+def choose_player(player_id: int, season: str, career: bool = False) -> None:
+    """Make `player_id` at `season` the page's player (his career when
+    `career`): the one the Player, Similar players and Compare tabs show.
+    From then on he follows the sidebar season to any season he played
+    (player.picked_player). It sets the Player tab's scope toggle, so call it
+    from a widget callback, or from the page body before the tabs are drawn."""
     st.session_state[PLAYER_ID_KEY] = int(player_id)
     st.session_state[PLAYER_SEASON_KEY] = season
     st.session_state[PLAYER_PICKED_AT_KEY] = (
         st.session_state.get(SEASON_KEY) or seasons.latest_season()
     )
     st.session_state[PLAYER_SCOPE_KEY] = "Career" if career else "Season"
+
+
+def open_player(player_id: int, season: str, career: bool = False) -> None:
+    """Choose `player_id` at `season` (choose_player) and switch to the
+    Player tab. Call it from a widget callback, or from the page body before
+    the tabs are drawn; anywhere else needs a st.rerun() after it
+    (lib.tabs.open_tab)."""
+    choose_player(player_id, season, career)
     open_tab(PLAYERS_TAB_KEY, "Player")
 
 
@@ -52,8 +62,9 @@ def _plain(name: str) -> str:
     return "".join(fold(ch).upper() if ch.isupper() else fold(ch) for ch in name)
 
 
-def _labels() -> dict[int, str]:
-    """player_id -> "Name · TEAM · latest season".
+def player_labels() -> dict[int, str]:
+    """player_id -> "Name · TEAM · latest season", for every player in the
+    warehouse: the options of this search and of the Compare tab's players.
 
     The select filters on these labels as typed, accents included, so an
     accented name carries its plain spelling too ("Nikola Jokić (Nikola
@@ -88,7 +99,7 @@ def _on_pick(season: str) -> None:
 def render_search(season: str) -> None:
     """The full-width search. Its key puts the class st-key-players_search
     on it, which lib.theme styles as a taller box with larger text."""
-    labels = _labels()
+    labels = player_labels()
     st.selectbox(
         "Find a player",
         list(labels),
