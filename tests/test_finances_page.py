@@ -176,3 +176,20 @@ def test_a_season_with_too_few_reliable_payrolls_skips_the_comparison(warehouse_
     assert any(
         "Too few teams have reliable salary data in 1986-87" in i.value for i in at.get("info")
     )
+
+
+def test_the_picked_team_comes_before_the_league(warehouse_with_finances_mart):
+    """The page answers the reader's own question first: the selected team's
+    season and payroll history, then the league that season."""
+    at = _run("BOS")
+    headings = [m.value for m in at.markdown if m.value.startswith("###")]
+    team_at = headings.index("### Boston Celtics")
+    league_at = headings.index("### The league in 2023-24")
+    history_at = headings.index("#### Payroll history")
+    assert team_at < history_at < league_at
+
+
+def test_how_to_read_this_starts_collapsed(warehouse_with_finances_mart):
+    at = _run("BOS")
+    (explainer,) = [e for e in at.get("expander") if e.label == "How to read this"]
+    assert explainer.proto.expanded is False

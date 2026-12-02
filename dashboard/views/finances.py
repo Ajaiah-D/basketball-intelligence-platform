@@ -1,9 +1,10 @@
 """Finances - what teams spend, against the league's salary cap, luxury tax
 and apron lines.
 
-Reads top to bottom as three questions: how did the league spend that
-season, what do the lines mean, and where does one team sit and why (its
-biggest contracts) - with the franchise's whole history below. Every number
+Reads top to bottom as three questions: where does the picked team sit and
+why (its biggest contracts, then the franchise's whole history), how did the
+league spend that season, and what do the lines mean (collapsed, for readers
+who want it). Every number
 has a sentence next to it (dashboard/lib/payroll.py): the first version of
 this page showed bare figures and "Over cap" on nearly every team, with no
 word that a soft cap makes that normal.
@@ -182,7 +183,7 @@ def _league_section(league: pd.DataFrame, team_df: pd.DataFrame, season: str) ->
             config=viz.PLOTLY_CONFIG,
         )
 
-    with st.expander("How to read this", expanded=True):
+    with st.expander("How to read this", expanded=False):
         st.markdown(_prose(payroll.HOW_TO_READ))
 
 
@@ -290,6 +291,7 @@ def render() -> None:
     team_df = all_seasons[all_seasons["franchise"] == team].sort_values("season")
     league = all_seasons[all_seasons["season"] == season]
 
-    _league_section(league, team_df, season)
+    # The team a reader picked comes first; the league context follows it.
     _team_section(team, teams.franchise_name(team), team_df, league, cap_df, season)
+    _league_section(league, team_df, season)
     st.caption(payroll.METHOD_NOTE)
