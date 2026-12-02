@@ -108,7 +108,7 @@ python -m pytest -q                            # everything, against your local 
 python -m pytest -q -m "not full_warehouse"    # what CI runs
 ```
 
-The full run is 1,150 tests and takes about five minutes. Tests
+The full run is 1,158 tests and takes about five minutes. Tests
 read the real warehouse and assert facts that are true of the data itself,
 not row counts that change every week.
 
