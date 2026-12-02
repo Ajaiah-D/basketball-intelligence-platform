@@ -15,6 +15,7 @@ __init__, so table.py and this module don't import the page.
 
 from __future__ import annotations
 
+import pandas as pd
 import streamlit as st
 
 from core.text import fold
@@ -62,24 +63,39 @@ def _plain(name: str) -> str:
     return "".join(fold(ch).upper() if ch.isupper() else fold(ch) for ch in name)
 
 
-def player_labels() -> dict[int, str]:
-    """player_id -> "Name · TEAM · latest season", for every player in the
-    warehouse: the options of this search and of the Compare tab's players.
+def _labels(index: pd.DataFrame, details: pd.Series) -> dict[int, str]:
+    """player_id -> "Name · `details`" for each row of all_players_index.
 
     The select filters on these labels as typed, accents included, so an
     accented name carries its plain spelling too ("Nikola Jokić (Nikola
     Jokic) · DEN · 2026-27"): typing "jokic" finds him, as it does in every
     other search box (core.text). The select also sends back the label, not
-    the id, so two players with the same label (one name, one team, one last
-    season) get their id added to tell them apart."""
-    index = players.all_players_index()
+    the id, so two players with the same label get their id added to tell
+    them apart."""
     names = index["player"].fillna("")
     plain = names.map(_plain)
     names = names.where(plain == names, names + " (" + plain + ")")
-    labels = names + " · " + index["team"] + " · " + index["latest_season"]
+    labels = names + " · " + details
     clash = labels.duplicated(keep=False)
     labels = labels.where(~clash, labels + " · #" + index["player_id"].astype(str))
     return dict(zip(index["player_id"].astype(int), labels, strict=True))
+
+
+def player_labels() -> dict[int, str]:
+    """player_id -> "Name · TEAM · latest season", for every player in the
+    warehouse: this search's options."""
+    index = players.all_players_index()
+    return _labels(index, index["team"] + " · " + index["latest_season"])
+
+
+def career_labels() -> dict[int, str]:
+    """player_id -> "Name · first season to latest season" ("Name · 2024-25"
+    for one season), for every player in the warehouse: the Compare tab's
+    player boxes. No team or single season, which could contradict the
+    season picked beside the box."""
+    index = players.all_players_index()
+    first, latest = index["first_season"], index["latest_season"]
+    return _labels(index, first.where(first == latest, first + " to " + latest))
 
 
 def _on_pick(season: str) -> None:

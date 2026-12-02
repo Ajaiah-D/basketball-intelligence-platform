@@ -21,7 +21,7 @@ from dashboard.lib import theme as T
 from dashboard.lib.data import players, seasons
 from dashboard.lib.state import PLAYERS_PICK_KEY, SEASON_KEY
 from dashboard.lib.tabs import keyed_tabs
-from dashboard.views.players import player, similar, table
+from dashboard.views.players import compare, player, similar, table
 from dashboard.views.players.compare import render_compare
 from dashboard.views.players.scatter import render_scatter
 from dashboard.views.players.search import PLAYERS_TAB_KEY, open_player, render_search
@@ -55,7 +55,7 @@ def _apply_preset(season: str) -> None:
 
 def render() -> None:
     season = st.session_state.get(SEASON_KEY) or seasons.latest_season()
-    table.keep_filters([*player.KEPT_KEYS, *similar.KEPT_KEYS])
+    table.keep_filters([*player.KEPT_KEYS, *similar.KEPT_KEYS, *compare.KEPT_KEYS])
     table.reset_min_games(season)
     _apply_preset(season)
 

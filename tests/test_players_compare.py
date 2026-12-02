@@ -10,6 +10,7 @@ import json
 import shutil
 
 import duckdb
+import pandas as pd
 import pytest
 from streamlit.elements.lib import policies
 from streamlit.testing.v1 import AppTest
@@ -250,14 +251,15 @@ def test_each_side_is_one_box_of_every_player_and_one_season_box(con):
         compare.B_KEY,
         compare.B_SEASON_KEY,
     ]
-    labels = search.player_labels()
+    labels = search.career_labels()
     (everyone,) = con.execute(
         "select count(distinct player_id) from main_marts.mart_player_season"
     ).fetchone()
     for key in (compare.A_KEY, compare.B_KEY):
         box = at.selectbox(key=key)
-        # The page search's list: every player, labelled the same way.
+        # Every player, the page search's players, named with his career span.
         assert box.options == list(labels.values())
+        assert list(labels) == list(search.player_labels())
         assert len(box.options) == everyone
         assert box.proto.filter_mode == at.selectbox(key="players_search").proto.filter_mode
     a_id = at.selectbox(key=compare.A_KEY).value
@@ -277,6 +279,64 @@ def test_the_tab_draws_no_widget_state_warning(con, monkeypatch):
     _open_tab(at, "Player")
     _open_tab(at, "Compare")
     assert warned == []
+
+
+def test_the_player_boxes_name_each_player_with_his_career_span(con):
+    """No team or single season in the box, which could contradict the
+    season picked beside it; the page search keeps its own label."""
+    pid, _, last = _retired(con)
+    name, first = con.execute(
+        "select any_value(player_name), min(season) from main_marts.mart_player_season "
+        "where player_id = ?",
+        [pid],
+    ).fetchone()
+    label = search.career_labels()[pid]
+    assert label.startswith(f"{name}") and label.split(" · ")[1].startswith(
+        f"{first} to {last}" if first != last else last
+    )
+    assert search.player_labels()[pid].endswith(f" · {last}")
+    assert search.player_labels()[pid] != label
+
+
+def test_career_labels_fold_accents_span_one_season_and_tell_clashes_apart(monkeypatch):
+    index = pd.DataFrame(
+        {
+            "player_id": [1, 2, 3, 4],
+            "player": ["Nikola Jokić", "John Smith", "John Smith", "John Smith"],
+            "team": ["DEN", "BOS", "BOS", "NYK"],
+            "latest_season": ["2026-27", "1990-91", "1990-91", "1990-91"],
+            "first_season": ["2015-16", "1985-86", "1985-86", "1990-91"],
+        }
+    )
+    monkeypatch.setattr(search.players, "all_players_index", lambda: index)
+    assert search.career_labels() == {
+        1: "Nikola Jokić (Nikola Jokic) · 2015-16 to 2026-27",
+        2: "John Smith · 1985-86 to 1990-91 · #2",
+        3: "John Smith · 1985-86 to 1990-91 · #3",
+        4: "John Smith · 1990-91",
+    }
+    # The page search's labels are unchanged: name, team, latest season.
+    assert search.player_labels()[1] == "Nikola Jokić (Nikola Jokic) · DEN · 2026-27"
+    assert search.player_labels()[4] == "John Smith · NYK · 1990-91"
+
+
+def test_side_b_keeps_its_pick_while_another_tab_is_open(con):
+    season = seasons.latest_season()
+    pid, _, _ = _retired(con)
+    older = diagnosis.compare_seasons(pid)[-1]
+    at = _app()
+    _pick(older, pid, at, compare.B_KEY)
+    a_before = _side(at, compare.A_KEY)
+    _open_tab(at, "Player")
+    _open_tab(at, "All players")
+    _open_tab(at, "Compare")
+    assert _side(at, compare.B_KEY) == (older, pid)
+    # Sent to the browser with the boxes, not only kept on the server.
+    assert at.selectbox(key=compare.B_KEY).proto.set_value
+    assert at.selectbox(key=compare.B_SEASON_KEY).proto.set_value
+    # Side A wasn't held: it opens on its default again.
+    assert _side(at, compare.A_KEY) == a_before == (season, _top_two(con, season)[0][0])
+    assert _bars(at)["data"][1]["name"].endswith(older)
 
 
 def test_a_retired_player_off_every_top_20_can_be_picked_on_each_side(con):

@@ -4,15 +4,16 @@ players of his own season, so a 1996 season and a 2026 season sit on the
 same footing) and the per-game line side by side.
 
 The tab shows numbers and never calls a winner. Each side is one searchable
-box of every player in the warehouse (the page search's list) and, beside
-it, a box of that player's seasons. With nobody chosen the tab opens on the
+box of every player in the warehouse (named with his career span) and,
+beside it, a box of that player's seasons. With nobody chosen the tab opens on the
 sidebar season's top two scorers.
 
 Side A is the page's player. It opens on the player the Player tab shows,
 at his season there, and follows him when another tab or the search picks
 someone new; picking a player or a season on side A makes that the page's
 player (search.choose_player) without leaving the tab. Side B is the reader's
-own and opens on the season's top scorer who isn't side A.
+own: it opens on the season's top scorer who isn't side A and keeps its
+pick while another tab is open.
 """
 
 import html
@@ -28,7 +29,7 @@ from dashboard.lib import theme as T
 from dashboard.lib.data import diagnosis, seasons
 from dashboard.views.players.player import picked_player
 from dashboard.views.players.scatter import METRICS, format_value
-from dashboard.views.players.search import PLAYER_ID_KEY, choose_player, player_labels
+from dashboard.views.players.search import PLAYER_ID_KEY, career_labels, choose_player
 
 # Each side's player box (a player_id) and season box.
 A_KEY = "players_compare_a"
@@ -40,6 +41,10 @@ B_SEASON_KEY = "players_compare_b_season"
 # the search chose him, and side A moves to him; side A's own pick is stored
 # here as it is made, so it never reads as such a change.
 A_SYNCED_KEY = "players_compare_a_synced"
+# Side B's boxes, which the page keeps as they were while another tab is
+# open (table.keep_filters). Side A's aren't kept: it follows the page's
+# player instead.
+KEPT_KEYS = [B_KEY, B_SEASON_KEY]
 # Fewer spokes than this is a line or a wedge, not a shape to compare.
 MIN_SPOKES = 3
 
@@ -349,7 +354,7 @@ def render_compare() -> None:
     scope = scope_pick()
     _follow_scope(scope)
     opened = _defaults(sidebar, scope)
-    labels = player_labels()
+    labels = career_labels()
     left, right = st.columns(2)
     with left:
         a_pick = _picker("A", A_KEY, A_SEASON_KEY, labels, sidebar, opened.get("A"))

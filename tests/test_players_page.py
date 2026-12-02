@@ -593,7 +593,8 @@ def test_advanced_columns_are_off_before_the_box_score_is_complete(con):
 
 def test_all_players_index_lists_retired_players(con):
     index = players.all_players_index()
-    assert list(index.columns) == ["player_id", "player", "team", "latest_season"]
+    assert list(index.columns) == ["player_id", "player", "team", "latest_season", "first_season"]
+    assert (index["first_season"] <= index["latest_season"]).all()
     # Every player the mart has, one row each. Counted from the mart rather
     # than pinned to a number: CI's fixture warehouse holds a few seasons, the
     # local one every season since 1979-80.
