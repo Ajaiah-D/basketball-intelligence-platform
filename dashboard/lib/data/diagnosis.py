@@ -5,8 +5,9 @@ percentiles, and the player scatter's and compare's sources.
 The three marts these read (mart_team_profile, mart_player_percentiles,
 mart_player_defense) are newer than some published warehouses, so a page
 checks profile_available() before calling anything else here.
-league_player_rows() reads only mart_player_season and works on any
-warehouse. The Compare tab needs just the percentiles mart
+league_player_rows() needs only mart_player_season and works on any
+warehouse: its defense columns come back null where the warehouse lacks
+the defense mart or one of its columns. The Compare tab needs just the percentiles mart
 (percentiles_available()).
 """
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from .advanced import _columns
 from .core import objects_exist, q
 
 PROFILE_MARTS = (
@@ -203,41 +205,75 @@ def player_percentiles(season: str, player_id: int) -> pd.Series | None:
     return None if df.empty else df.iloc[0]
 
 
+# What league_player_rows takes from mart_player_defense, under the mart's
+# names: the Defense section's stats (lib.defense_metrics.DEFENSE_METRICS)
+# that mart_player_season doesn't already give per game.
+SCATTER_DEFENSE_COLUMNS = (
+    "d_fg_pct_diff",
+    "rim_fg_pct",
+    "deflections_per_36",
+    "contested_per_36",
+    "charges_per_36",
+    "loose_balls_per_36",
+    "box_outs_per_36",
+    "on_court_def_rating",
+    "def_on_minus_off",
+)
+
+
 def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
     """Every player in `season` with min_games+ games and each stat the
     player scatter offers, under mart_player_season's names, plus team (his
-    last) and team_label (every team, "CHI → BOS")."""
+    last) and team_label (every team, "CHI → BOS"), and
+    SCATTER_DEFENSE_COLUMNS from mart_player_defense.
+
+    The defense columns are null where the source doesn't cover the season
+    (tracking from 2013-14, hustle from 2016-17, on/off at 500+ minutes),
+    and on a published warehouse older than the mart or a column of it, so
+    the scatter can't hit a catalog or binder error there."""
+    has = _columns("mart_player_defense")
+    defense = ",\n            ".join(
+        f"{'d.' + col if col in has else 'null::double'} as {col}"
+        for col in SCATTER_DEFENSE_COLUMNS
+    )
+    join = (
+        " left join main_marts.mart_player_defense d"
+        " on d.season = s.season and d.player_id = s.player_id"
+        if has
+        else ""
+    )
     return q(
-        """
+        f"""
         select
-            player_id,
-            player_name             as player,
-            team,
-            team_label,
-            games_played,
-            minutes_per_game,
-            points_per_game,
-            rebounds_per_game,
-            assists_per_game,
-            steals_per_game,
-            blocks_per_game,
-            threes_made_per_game,
-            true_shooting_pct,
-            effective_fg_pct,
-            usage_pct,
-            assist_pct,
-            rebound_pct,
-            turnover_pct,
-            steal_pct,
-            block_pct,
-            three_point_attempt_rate,
-            free_throw_rate,
-            plus_minus_per_game     as plus_minus,
-            player_impact_estimate,
-            game_score
-        from main_marts.mart_player_season
-        where season = ? and games_played >= ?
-        order by player_id
+            s.player_id,
+            s.player_name           as player,
+            s.team,
+            s.team_label,
+            s.games_played,
+            s.minutes_per_game,
+            s.points_per_game,
+            s.rebounds_per_game,
+            s.assists_per_game,
+            s.steals_per_game,
+            s.blocks_per_game,
+            s.threes_made_per_game,
+            s.true_shooting_pct,
+            s.effective_fg_pct,
+            s.usage_pct,
+            s.assist_pct,
+            s.rebound_pct,
+            s.turnover_pct,
+            s.steal_pct,
+            s.block_pct,
+            s.three_point_attempt_rate,
+            s.free_throw_rate,
+            s.plus_minus_per_game   as plus_minus,
+            s.player_impact_estimate,
+            s.game_score,
+            {defense}
+        from main_marts.mart_player_season s{join}
+        where s.season = ? and s.games_played >= ?
+        order by s.player_id
         """,
         (season, int(min_games)),
     )

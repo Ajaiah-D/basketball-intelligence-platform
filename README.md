@@ -222,7 +222,8 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   or the season's top scorers when nobody is. It sets two player-seasons from any era side by
   side: a percentile radar, with each player ranked against his own season's
   qualified players, plus per-game bars. *Scatter* plots any two player stats
-  for a season, with a minimum-games and team filter
+  for a season, with a minimum-games and team filter; the Defense section's
+  stats are offered for the seasons their source covers
 - **Teams**: three tabs. *Team* has record and seed, net/offensive/defensive
   rating and pace with league ranks, the team's payroll, home/away, last-10,
   streak, close-game and vs-winning-team records and a per-game margin chart.

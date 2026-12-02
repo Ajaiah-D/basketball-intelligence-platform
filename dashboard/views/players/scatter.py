@@ -5,6 +5,10 @@ players shown and the only reference; nothing is called good or bad.
 The tab has its own season box. It starts at the sidebar's season and
 follows the sidebar when that changes, but it never writes back, so looking
 at another year here leaves the All players tab where it was.
+
+The defense stats exist only for some seasons (defender tracking from
+2013-14, hustle from 2016-17, the NBA's on-court rating from 1996-97), so the
+pickers offer one only when the season box's season has values for it.
 """
 
 from typing import NamedTuple
@@ -39,7 +43,8 @@ DOT_PX = 8
 
 class Metric(NamedTuple):
     """A stat the scatter offers: its label, its glossary.TERMS entry and how
-    its values print ("plain" 20.9, "pct" 59.4%, "ratio" 0.264, "signed" +2.0)."""
+    its values print ("plain" 20.9, "pct" 59.4%, "ratio" 0.264, "signed" +2.0,
+    "per36" 0.11)."""
 
     label: str
     term: str
@@ -69,12 +74,45 @@ METRICS: dict[str, Metric] = {
     "player_impact_estimate": Metric("PIE", "PIE", "pct"),
     "game_score": Metric("Game score", "Game score", "plain"),
     "minutes_per_game": Metric("Minutes", "MIN", "plain"),
+    # The Player tab's Defense section (lib.defense_metrics.DEFENSE_METRICS),
+    # from mart_player_defense; STL/36 and BLK/36 are left out, since steals
+    # and blocks per game are above.
+    "d_fg_pct_diff": Metric("Opp FG% vs normal", "Opp FG% vs normal", "signed"),
+    "rim_fg_pct": Metric("Rim FG% allowed", "Rim FG% allowed", "pct"),
+    "deflections_per_36": Metric("Deflections/36", "Deflections/36", "per36"),
+    "contested_per_36": Metric("Contested/36", "Contested/36", "per36"),
+    "charges_per_36": Metric("Charges/36", "Charges/36", "per36"),
+    "loose_balls_per_36": Metric("Loose balls/36", "Loose balls/36", "per36"),
+    "box_outs_per_36": Metric("Box-outs/36", "Box-outs/36", "per36"),
+    "on_court_def_rating": Metric("Def rating", "Def rating", "plain"),
+    "def_on_minus_off": Metric("On/off", "On/off", "signed"),
 }
 
-# Among these only turnover rate is lower-is-better. The player frame has no
-# rank columns to derive that from (the team scatter reads it off its
-# ranks), so it is named here.
-LOWER_IS_BETTER = ("turnover_pct",)
+# The metrics a season may have no values for at all: offered only when the
+# season box's season has some. The others are on every season's picker,
+# and one a season lacks (PIE before 1996-97) gets an info line instead.
+SEASONAL = (
+    "d_fg_pct_diff",
+    "rim_fg_pct",
+    "deflections_per_36",
+    "contested_per_36",
+    "charges_per_36",
+    "loose_balls_per_36",
+    "box_outs_per_36",
+    "on_court_def_rating",
+    "def_on_minus_off",
+)
+
+# Turnover rate and the defense stats where opponents scoring less is the
+# point. The player frame has no rank columns to derive that from (the team
+# scatter reads it off its ranks), so they are named here.
+LOWER_IS_BETTER = (
+    "turnover_pct",
+    "d_fg_pct_diff",
+    "rim_fg_pct",
+    "on_court_def_rating",
+    "def_on_minus_off",
+)
 
 
 def format_value(key: str, value: float) -> str:
@@ -86,15 +124,31 @@ def format_value(key: str, value: float) -> str:
         return f"{value:.3f}"
     if kind == "signed":
         return f"{value:+.1f}"
+    if kind == "per36":
+        return f"{value:.2f}"
     return f"{value:.1f}"
 
 
-def _pick(label: str, key: str, default: str) -> str:
-    """A compact stat picker whose hover explains the stat now selected."""
-    st.session_state.setdefault(key, default)
+def offered(season_rows) -> list[str]:
+    """The METRICS keys the pickers offer for a season, in METRICS order:
+    every one not in SEASONAL, and a SEASONAL one only when `season_rows`
+    (league_player_rows for the season) has a value for it."""
+    return [
+        k
+        for k in METRICS
+        if k not in SEASONAL or (k in season_rows and season_rows[k].notna().any())
+    ]
+
+
+def _pick(label: str, key: str, default: str, options: list[str]) -> str:
+    """A compact stat picker whose hover explains the stat now selected. A
+    pick the season no longer offers (a defense stat, after moving to a season
+    before its source) goes back to the default."""
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
     return st.selectbox(
         label,
-        list(METRICS),
+        options,
         key=key,
         format_func=lambda k: METRICS[k].label,
         help=glossary.TERMS[METRICS[st.session_state[key]].term],
@@ -163,16 +217,22 @@ def _stagger_labels(trace: go.Scatter) -> None:
 
 def render_scatter() -> None:
     """The Scatter tab."""
+    # The pickers sit above the season box but depend on it (what they offer
+    # is what the season has), so the season is picked first and the
+    # pickers fill their columns after.
     left, right = st.columns(2)
-    with left:
-        x = _pick("Horizontal", X_KEY, DEFAULT_X)
-    with right:
-        y = _pick("Vertical", Y_KEY, DEFAULT_Y)
     season_box, games_box, team_box = st.columns(3)
     with season_box:
         season = _pick_season()
     with games_box:
         min_games = _pick_min_games(season)
+    # Every player of the season, whatever the minimum games: a stat the
+    # season has stays on offer when the slider moves.
+    options = offered(diagnosis.league_player_rows(season, 1))
+    with left:
+        x = _pick("Horizontal", X_KEY, DEFAULT_X, options)
+    with right:
+        y = _pick("Vertical", Y_KEY, DEFAULT_Y, options)
 
     rows = diagnosis.league_player_rows(season, min_games)
     teams = [

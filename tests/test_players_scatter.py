@@ -283,3 +283,85 @@ def test_staggering_labels_leaves_an_empty_trace_alone():
     named = go.Scatter(x=[1.0, 2.0], y=[1.0, 2.0], text=["A", "B"])
     scatter._stagger_labels(named)
     assert len(named.textposition) == 2
+
+
+# --- Defense metrics: offered only for seasons that have them ---------------------
+
+MODERN = "2024-25"  # tracking, hustle and on/off (in the CI fixtures too)
+PRE_DEFENSE = "1990-91"  # before every defense source
+
+
+def test_a_modern_season_offers_every_defense_metric(con):
+    offered = scatter.offered(diagnosis.league_player_rows(MODERN, 1))
+    assert offered == list(scatter.METRICS)
+
+
+def test_a_season_before_the_defense_sources_offers_none_of_them(con):
+    offered = scatter.offered(diagnosis.league_player_rows(PRE_DEFENSE, 1))
+    assert not set(offered) & set(scatter.SEASONAL)
+    # The box-score metrics stay, PIE included (it gets an info line instead).
+    assert [k for k in scatter.METRICS if k not in scatter.SEASONAL] == offered
+
+
+@pytest.mark.full_warehouse
+@pytest.mark.parametrize(
+    ("season", "has", "lacks"),
+    [
+        # The NBA's on-court rating starts in 1996-97, its on/off in 2007-08
+        # (an estimate before), tracking in 2013-14 and hustle in 2016-17.
+        ("2005-06", {"on_court_def_rating", "def_on_minus_off"}, {"d_fg_pct_diff", "rim_fg_pct"}),
+        ("2014-15", {"d_fg_pct_diff", "rim_fg_pct"}, {"deflections_per_36", "box_outs_per_36"}),
+        ("2016-17", {"charges_per_36", "loose_balls_per_36", "contested_per_36"}, set()),
+    ],
+)
+def test_each_defense_source_is_offered_from_its_first_season(con, season, has, lacks):
+    offered = set(scatter.offered(diagnosis.league_player_rows(season, 1)))
+    assert has <= offered
+    assert not lacks & offered
+
+
+def test_the_pickers_list_only_what_the_season_has(con):
+    at = _app(PRE_DEFENSE)
+    for key in (scatter.X_KEY, scatter.Y_KEY):
+        assert not set(at.selectbox(key=key).options) & {
+            scatter.METRICS[k].label for k in scatter.SEASONAL
+        }
+
+
+def test_a_defense_pick_falls_back_when_the_season_lacks_it(con):
+    at = _app(MODERN)
+    at.selectbox(key=scatter.X_KEY).select("deflections_per_36").run()
+    at.selectbox(key=scatter.Y_KEY).select("def_on_minus_off").run()
+    assert not at.exception, at.exception
+    fig = _chart(at)
+    assert fig["layout"]["xaxis"]["title"]["text"] == "Deflections/36"
+    assert "On/off" in fig["layout"]["yaxis"]["title"]["text"]
+
+    at.selectbox(key=scatter.SEASON_KEY).select(PRE_DEFENSE).run()
+    assert not at.exception, at.exception
+    assert at.selectbox(key=scatter.X_KEY).value == scatter.DEFAULT_X
+    assert at.selectbox(key=scatter.Y_KEY).value == scatter.DEFAULT_Y
+    assert _chart(at)["layout"]["xaxis"]["title"]["text"] == "PTS"
+
+
+@pytest.mark.parametrize("key", ["on_court_def_rating", "d_fg_pct_diff", "rim_fg_pct"])
+def test_lower_is_better_defense_runs_high_to_low(con, key):
+    at = _app(MODERN)
+    at.selectbox(key=scatter.Y_KEY).select(key).run()
+    assert not at.exception, at.exception
+    fig = _chart(at)
+    assert fig["layout"]["yaxis"]["autorange"] == "reversed"
+
+
+def test_a_higher_is_better_defense_stat_is_not_reversed(con):
+    at = _app(MODERN)
+    at.selectbox(key=scatter.Y_KEY).select("deflections_per_36").run()
+    assert not at.exception, at.exception
+    assert _chart(at)["layout"]["yaxis"].get("autorange") != "reversed"
+
+
+def test_defense_values_print_in_their_units():
+    assert scatter.format_value("charges_per_36", 0.114) == "0.11"
+    assert scatter.format_value("d_fg_pct_diff", -2.8) == "-2.8"
+    assert scatter.format_value("rim_fg_pct", 61.4) == "61.4%"
+    assert scatter.format_value("on_court_def_rating", 109.74) == "109.7"

@@ -273,6 +273,30 @@ def test_league_player_rows_filter_on_games(diagnosis_warehouse):
     assert {"team", "team_label", "points_per_game", "true_shooting_pct"} <= set(rows.columns)
 
 
+def test_league_player_rows_join_the_defense_columns_the_mart_has(diagnosis_warehouse):
+    """The fixture's defense mart has the on/off columns but not the
+    tracking ones, like a warehouse published before tracking: what the
+    mart has is joined, the rest comes back null rather than a binder error."""
+    rows = diagnosis.league_player_rows(SEASON, 1).set_index("player_id")
+    assert set(diagnosis.SCATTER_DEFENSE_COLUMNS) <= set(rows.columns)
+    assert rows.loc[1, "def_on_minus_off"] == -2.0
+    assert pd.isna(rows.loc[2, "def_on_minus_off"])
+    assert (rows["on_court_def_rating"] == 110.0).all()
+    assert rows["d_fg_pct_diff"].isna().all()
+    assert rows["deflections_per_36"].isna().all()
+    # The join keeps one row per player.
+    assert rows.index.tolist() == [1, 2, 3, 4, 5]
+
+
+def test_league_player_rows_without_the_defense_mart(diagnosis_warehouse):
+    with duckdb.connect(str(diagnosis_warehouse)) as con:
+        con.execute("drop table main_marts.mart_player_defense")
+    data_core.clear_caches()
+    rows = diagnosis.league_player_rows(SEASON, 1)
+    assert len(rows) == len(PLAYERS)
+    assert rows[list(diagnosis.SCATTER_DEFENSE_COLUMNS)].isna().all().all()
+
+
 # --- The real warehouse ----------------------------------------------------------
 
 REAL = "2024-25"
