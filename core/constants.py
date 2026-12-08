@@ -31,6 +31,12 @@ SHOT_LOCATIONS_FIRST_SEASON = "1996-97"
 # and the rest, as shares of a player's possessions) start here.
 PLAY_TYPES_FIRST_SEASON = "2015-16"
 
+# Fouls drawn (PFD in LeagueDashPlayerStats, Base measure) are counted from
+# here on. Earlier seasons answer with the column but nearly empty: 2004-05
+# sums to 96 fouls drawn against 55,671 committed, 2005-06 to 55,862 against
+# 55,986 (checked against the API on 2026-12-08).
+FOULS_DRAWN_FIRST_SEASON = "2005-06"
+
 # The NBA's lineup-based on/off (TeamPlayerOnOffSummary: each player's team
 # defensive rating with him on and off the floor) starts here. 2006-07 and
 # earlier return no rows.

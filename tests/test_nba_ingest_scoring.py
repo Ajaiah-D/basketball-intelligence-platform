@@ -1,6 +1,6 @@
-"""The shot-location and play-type pulls in ingestion/nba_ingest.py, with the
-API replaced: what each call asks for, how the answers are shaped, and
-which seasons ask for them."""
+"""The shot-location, play-type and base-stats (fouls drawn) pulls in
+ingestion/nba_ingest.py, with the API replaced: what each call asks for, how
+the answers are shaped, and which seasons ask for them."""
 
 import pandas as pd
 import pytest
@@ -13,6 +13,8 @@ def test_season_gates():
     assert ni.has_shot_locations("1996-97")
     assert not ni.has_play_types("2014-15")
     assert ni.has_play_types("2015-16")
+    assert not ni.has_fouls_drawn("2004-05")
+    assert ni.has_fouls_drawn("2005-06")
 
 
 def _play_type_rows(play_type: str) -> pd.DataFrame:
@@ -150,6 +152,7 @@ def test_run_fetches_shot_locations_and_play_types_only_for_their_seasons(tmp_pa
     monkeypatch.setattr(ni, "accumulate_birthdates", lambda bio, cap: None)
     monkeypatch.setattr(ni, "fetch_player_shot_locations", lambda s: frame("shots", s))
     monkeypatch.setattr(ni, "fetch_player_play_types", lambda s: frame("play_types", s))
+    monkeypatch.setattr(ni, "fetch_player_base", lambda s: frame("base", s))
 
     ni.run(["1995-96", "1996-97", "2014-15", "2015-16"], pbp_games=0)
 
@@ -162,3 +165,75 @@ def test_run_fetches_shot_locations_and_play_types_only_for_their_seasons(tmp_pa
 def test_the_new_season_files_are_shrink_guarded():
     assert "player_shot_locations" in ni.SHRINK_GUARDED
     assert "player_play_types" in ni.SHRINK_GUARDED
+    assert "player_base" in ni.SHRINK_GUARDED
+
+
+def test_fetch_player_base_asks_for_season_totals_of_the_base_measure(monkeypatch):
+    """One call, the Base measure (player_advanced is the Advanced one) as
+    season totals, so PFD and MIN are counts the mart can rate per 36."""
+    asked = []
+
+    def fake(cls, **kw):
+        asked.append((cls, kw))
+        return pd.DataFrame({"PLAYER_ID": [1, 2], "MIN": [900.0, 50.0], "PFD": [120, 3]})
+
+    monkeypatch.setattr(ni, "call_endpoint", fake)
+    df = ni.fetch_player_base("2024-25")
+
+    assert asked == [
+        (
+            ni.leaguedashplayerstats.LeagueDashPlayerStats,
+            {
+                "season": "2024-25",
+                "measure_type_detailed_defense": "Base",
+                "per_mode_detailed": "Totals",
+                "season_type_all_star": "Regular Season",
+            },
+        )
+    ]
+    assert df["PFD"].tolist() == [120, 3]
+    assert set(df["season"]) == {"2024-25"}
+
+
+def test_run_fetches_base_stats_only_from_the_first_fouls_drawn_season(tmp_path, monkeypatch):
+    """Fouls drawn are counted from 2005-06; the API answers earlier
+    seasons with an almost empty PFD, so they aren't asked for. A season
+    whose file is on disk isn't asked again, but the latest always is."""
+    monkeypatch.setattr(ni, "RAW_DIR", tmp_path)
+    calls: list[str] = []
+
+    def base(season):
+        calls.append(season)
+        return pd.DataFrame({"PLAYER_ID": [1], "PFD": [1]})
+
+    for fetcher in [
+        "fetch_player_game_logs",
+        "fetch_player_advanced",
+        "fetch_team_advanced",
+        "fetch_schedule",
+        "fetch_players",
+        "fetch_player_hustle",
+        "fetch_player_on_off",
+        "fetch_player_shot_locations",
+        "fetch_player_play_types",
+    ]:
+        monkeypatch.setattr(ni, fetcher, lambda *a: pd.DataFrame({"x": [1]}))
+    monkeypatch.setattr(
+        ni, "fetch_team_game_logs", lambda s: pd.DataFrame({"GAME_DATE": ["d"], "GAME_ID": ["1"]})
+    )
+    monkeypatch.setattr(ni, "fetch_teams", lambda: pd.DataFrame({"x": [1]}))
+    monkeypatch.setattr(ni, "fetch_player_defend", lambda s, c: pd.DataFrame({"x": [1]}))
+    monkeypatch.setattr(
+        ni, "fetch_player_bio", lambda s: pd.DataFrame({"PERSON_ID": [1], "TO_YEAR": [2016]})
+    )
+    monkeypatch.setattr(ni, "accumulate_birthdates", lambda bio, cap: None)
+    monkeypatch.setattr(ni, "fetch_player_base", base)
+
+    ni.run(["2003-04", "2004-05", "2005-06", "2006-07"], pbp_games=0)
+    assert calls == ["2005-06", "2006-07"]
+    assert (tmp_path / "player_base" / "2005-06.parquet").exists()
+    assert not (tmp_path / "player_base" / "2004-05.parquet").exists()
+
+    calls.clear()
+    ni.run(["2005-06", "2006-07"], pbp_games=0)
+    assert calls == ["2006-07"]

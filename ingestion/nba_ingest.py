@@ -4,6 +4,7 @@ Pulls, for a given season:
   - Player-level box score game logs   (one API call)
   - Team-level box score game logs     (one API call)
   - Advanced player and team stats     (one API call each, 1996-97 onward)
+  - Base player stats, for fouls drawn (one API call, 2005-06 onward)
   - Play-by-play events                (one API call PER GAME - rate limited)
   - Player index and team dimension    (one API call + static data)
   - Defender tracking, overall and at the rim (one API call each, 2013-14 onward)
@@ -87,6 +88,7 @@ from core.constants import (
     BIRTHDATE_FIRST_YEAR,
     BIRTHDATE_MAX_NEW_PER_RUN,
     DEFENSE_TRACKING_FIRST_SEASON,
+    FOULS_DRAWN_FIRST_SEASON,
     HUSTLE_FIRST_SEASON,
     ON_OFF_FIRST_SEASON,
     PBP_MAX_NEW_GAMES_PER_RUN,
@@ -142,6 +144,7 @@ SHRINK_GUARDED = frozenset(
         "player_on_off",
         "player_shot_locations",
         "player_play_types",
+        "player_base",
     }
 )
 
@@ -358,6 +361,31 @@ def fetch_player_advanced(season: str) -> pd.DataFrame:
     )
     df["season"] = season
     log.info("  %d advanced player rows", len(df))
+    return df
+
+
+def has_fouls_drawn(season: str) -> bool:
+    """Whether the NBA counts fouls drawn (PFD) for `season`. Earlier
+    seasons answer with the column, but nearly all zeros."""
+    return int(season[:4]) >= int(FOULS_DRAWN_FIRST_SEASON[:4])
+
+
+def fetch_player_base(season: str) -> pd.DataFrame:
+    """Base player stats as season totals (LeagueDashPlayerStats, Base
+    measure): the box score plus PFD, the personal fouls he drew, which no
+    other pull has. One row per player, a traded player's teams already
+    added up. One call per season; player_advanced is the same endpoint
+    with the Advanced measure, a separate call."""
+    log.info("Fetching base player stats for %s ...", season)
+    df = call_endpoint(
+        leaguedashplayerstats.LeagueDashPlayerStats,
+        season=season,
+        measure_type_detailed_defense="Base",
+        per_mode_detailed="Totals",
+        season_type_all_star="Regular Season",
+    )
+    df["season"] = season
+    log.info("  %d base player rows", len(df))
     return df
 
 
@@ -741,6 +769,7 @@ def run(
         wants_on_off = has_on_off(season) and needed("player_on_off")
         wants_shots = has_shot_locations(season) and needed("player_shot_locations")
         wants_play_types = has_play_types(season) and needed("player_play_types")
+        wants_base = has_fouls_drawn(season) and needed("player_base")
         if not (
             needed("player_game_logs")
             or needed("team_game_logs")
@@ -751,6 +780,7 @@ def run(
             or wants_on_off
             or wants_shots
             or wants_play_types
+            or wants_base
         ):
             log.info("[%d/%d] %s already ingested - skipping", i, len(seasons), season)
             continue
@@ -786,6 +816,8 @@ def run(
             save(fetch_player_shot_locations(season), "player_shot_locations", season)
         if wants_play_types:
             save(fetch_player_play_types(season), "player_play_types", season)
+        if wants_base:
+            save(fetch_player_base(season), "player_base", season)
         if season == latest and team_logs is not None:
             team_logs_latest = team_logs
 
