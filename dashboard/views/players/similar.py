@@ -366,11 +366,13 @@ def _style(table: pd.DataFrame):
 
 def _view_config() -> dict:
     """Headers for the views' stats: glossary.marked (an ⓘ and its hover)
-    for each with a term, a plain header for the rest."""
+    for each with a term, a plain header for the rest. No fixed width, so
+    each column is as wide as its header and the grid scrolls sideways
+    rather than cutting headers short."""
     config = {}
     for col, (label, term) in VIEW_HEADERS.items():
         kwargs = glossary.marked(label, term) if term else {"label": label}
-        config[col] = st.column_config.NumberColumn(**kwargs, width="small")
+        config[col] = st.column_config.NumberColumn(**kwargs)
     return config
 
 
