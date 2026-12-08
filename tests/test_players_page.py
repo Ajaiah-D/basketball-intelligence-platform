@@ -20,6 +20,7 @@ from core import paths
 from dashboard.lib.advanced_metrics import COMPARE_METRICS
 from dashboard.lib.data import advanced, players, seasons
 from dashboard.lib.data import core as data_core
+from dashboard.lib.defense_metrics import FOULS_ROLE_NOTE
 from dashboard.lib.state import PLAYERS_PICK_KEY
 from dashboard.lib.stats import qualification_threshold
 from dashboard.lib.widget_state import table_key
@@ -1120,6 +1121,11 @@ def test_the_player_tab_has_a_defense_section_after_advanced(con):
     assert "Lower is better for" in captions
     charts = [c.proto.spec for c in at.get("plotly_chart")]
     assert any("Opp FG% vs normal" in c for c in charts)
+    # Fouls are ranked too, fewest first, with a word on what they mean.
+    (defense,) = [json.loads(c) for c in charts if "Opp FG% vs normal" in c]
+    assert "Fouls/36" in json.dumps(defense)
+    assert "Fouls/36" in captions.split("Lower is better for", 1)[1]
+    assert FOULS_ROLE_NOTE in captions
 
 
 def test_the_defense_section_says_when_the_warehouse_is_too_old(con, monkeypatch):
@@ -1139,6 +1145,8 @@ def test_the_defense_column_set(con):
     shown = at.dataframe[0].value
     assert set(table.DEFENSE_COLS) <= set(shown.columns)
     assert shown["d_fg_pct_diff"].notna().any()
+    assert "fouls_per_36" in table.DEFENSE_COLS
+    assert shown["fouls_per_36"].notna().any()
 
 
 def test_defense_columns_are_off_in_career_scope(con):
@@ -1166,4 +1174,5 @@ def test_the_player_season_table_has_a_defense_set(con):
     assert not at.exception, at.exception
     df = _stats_table(at)
     assert "steals_per_36" in df.columns
+    assert "fouls_per_36" in df.columns
     assert "Career" not in list(df["season"])

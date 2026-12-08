@@ -5,7 +5,7 @@ from datetime import date
 
 import pandas as pd
 
-from dashboard.lib import bio
+from dashboard.lib import bio, glossary
 from dashboard.lib import defense_metrics as dm
 
 
@@ -85,7 +85,33 @@ def test_defense_percentiles_reverse_lower_is_better():
 
 
 def test_lower_is_better_labels():
-    assert dm.LOWER_IS_BETTER == ["Opp FG% vs normal", "Rim FG% allowed", "Def rating", "On/off"]
+    assert dm.LOWER_IS_BETTER == [
+        "Opp FG% vs normal",
+        "Rim FG% allowed",
+        "Fouls/36",
+        "Def rating",
+        "On/off",
+    ]
+
+
+def test_fouls_per_36_is_ranked_with_fewer_fouls_higher():
+    assert dm.DEFENSE_METRICS["Fouls/36"] == ("fouls_per_36", False)
+    pool = pd.DataFrame({"fouls_per_36": [2.0, 3.0, 4.0]})
+
+    def ranks(fouls: float) -> dict:
+        row = pd.Series({"fouls_per_36": fouls})
+        return {label: round(pct, 1) for label, pct, _ in dm.defense_percentiles(row, pool)}
+
+    # The fewest fouls of three: nobody fouls less, so the top.
+    assert ranks(2.0) == {"Fouls/36": 100.0}
+    # The most: reversed from "more than two of them" to a third.
+    assert ranks(4.0) == {"Fouls/36": 33.3}
+
+
+def test_every_defense_metric_has_a_glossary_entry_and_fouls_say_role_matters():
+    assert set(dm.DEFENSE_METRICS) <= set(glossary.TERMS)
+    for text in (glossary.TERMS["Fouls/36"], dm.FOULS_ROLE_NOTE):
+        assert "rim protectors" in text and "role" in text
 
 
 def test_missing_sources():

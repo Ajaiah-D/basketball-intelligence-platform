@@ -93,6 +93,7 @@ COLUMN_SETS = {
         "mpg",
         "steals_per_36",
         "blocks_per_36",
+        "fouls_per_36",
         "on_court_def_rating",
         "d_fg_pct_diff",
         "rim_fg_pct",
@@ -399,11 +400,12 @@ def defense_caption(season: str | None = None) -> str:
     """What the Defense set's columns are, and (for one season) which
     tracking sources it predates."""
     text = (
-        "Steals and blocks per 36 come from box scores. Def rating is the NBA's "
+        "Steals, blocks and fouls per 36 come from box scores. Def rating is the NBA's "
         "points allowed per 100 possessions with him on. Opp FG% vs normal and "
         "Rim FG% come from player tracking, deflections and contests from hustle "
         "tracking. Lower is better for Def rating, Opp FG% vs normal, Rim FG% "
-        f"and On/off. {ON_OFF_THRESHOLD_NOTE}"
+        "and On/off; fewer fouls is ranked better too, though rim protectors "
+        f"foul more as part of the job. {ON_OFF_THRESHOLD_NOTE}"
     )
     if season:
         text = " ".join([text, *missing_sources(season)])
@@ -468,6 +470,7 @@ def defense_config() -> dict:
     return {
         "steals_per_36": cols.NumberColumn(**glossary.described("STL/36"), format="%.2f"),
         "blocks_per_36": cols.NumberColumn(**glossary.described("BLK/36"), format="%.2f"),
+        "fouls_per_36": cols.NumberColumn(**glossary.marked("Fouls/36"), format="%.2f"),
         "on_court_def_rating": cols.NumberColumn(**glossary.marked("Def rating"), format="%.1f"),
         "d_fg_pct_diff": cols.NumberColumn(**glossary.marked("Opp FG% vs normal"), format="%+.1f"),
         "rim_fg_pct": cols.NumberColumn(**glossary.marked("Rim FG% allowed"), format="%.1f"),

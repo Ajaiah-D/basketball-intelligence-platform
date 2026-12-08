@@ -43,6 +43,13 @@ _PLUS_MINUS = (
     "he was on the court. It depends heavily on teammates."
 )
 
+_FOULS = (
+    "Personal fouls per 36 minutes on the court. Fouling partly reflects role: "
+    "rim protectors challenge more shots and foul more, so a center's high count "
+    "(a short bar where fewer fouls rank higher) can reflect his job rather than "
+    "his defense."
+)
+
 TERMS = {
     # Box score abbreviations
     "GP": "Games played.",
@@ -96,7 +103,7 @@ TERMS = {
         "His share of the team's three-point attempts that season, out of every "
         "player who took one for it."
     ),
-    "PF/36": "Personal fouls per 36 minutes on the court.",
+    "PF/36": _FOULS,
     "Def. on/off": (
         "The team's defensive rating (points allowed per 100 possessions) with "
         "him on the court, minus an estimate with him off: (team - s × on) / "
@@ -112,6 +119,7 @@ TERMS = {
     ),
     "STL/36": "Steals per 36 minutes on the court.",
     "BLK/36": "Blocks per 36 minutes on the court.",
+    "Fouls/36": _FOULS,
     "Def rating": (
         "Defensive rating: points his team allowed per 100 possessions while he "
         "was on the court (NBA figure, from 1996-97). Lower is better, but it "

@@ -34,6 +34,7 @@ from dashboard.lib import theme as T
 from dashboard.lib.advanced_metrics import COMPARE_METRICS, advanced_percentiles, minutes_floor
 from dashboard.lib.data import advanced, players
 from dashboard.lib.defense_metrics import (
+    FOULS_ROLE_NOTE,
     LOWER_IS_BETTER,
     defense_percentiles,
     missing_sources,
@@ -363,7 +364,8 @@ def _season_by_season(player_id: int) -> None:
     if columns == "Defense":
         st.caption(
             "One row per season, newest first, with no career line. Seasons before "
-            f"{ADVANCED_STATS_FIRST_SEASON} have only steals and blocks. " + table.defense_caption()
+            f"{ADVANCED_STATS_FIRST_SEASON} have only steals, blocks and fouls. "
+            + table.defense_caption()
         )
         return
     if columns == "Advanced":
@@ -513,6 +515,8 @@ def _defense(row, row_season: str) -> None:
             "Lower is better for " + ", ".join(reversed_here) + ", so those are ranked in "
             "reverse: a longer bar is always better."
         )
+    if "Fouls/36" in shown:
+        notes.append(FOULS_ROLE_NOTE)
     rim_fga = me.get("rim_fga")
     if rim_fga is not None and rim_fga == rim_fga:
         notes.append(f"He was the closest defender on {int(rim_fga):,} shots at the rim.")

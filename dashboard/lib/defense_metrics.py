@@ -2,8 +2,9 @@
 seasons each source covers.
 
 Everything comes from mart_player_defense (data.players.player_defense).
-Four metrics are better when lower (opponents shooting worse, fewer points
-allowed); percentile_of reverses those, so a longer bar is always better.
+Five metrics are better when lower (opponents shooting worse, fewer points
+allowed, fewer fouls); percentile_of reverses those, so a longer bar is
+always better.
 """
 
 from __future__ import annotations
@@ -28,11 +29,19 @@ DEFENSE_METRICS: dict[str, tuple[str, bool]] = {
     "Box-outs/36": ("box_outs_per_36", True),
     "STL/36": ("steals_per_36", True),
     "BLK/36": ("blocks_per_36", True),
+    "Fouls/36": ("fouls_per_36", False),
     "Def rating": ("on_court_def_rating", False),
     "On/off": ("def_on_minus_off", False),
 }
 
 LOWER_IS_BETTER = [label for label, (_, higher) in DEFENSE_METRICS.items() if not higher]
+
+# Fouls are ranked lower-is-better, but how often a player fouls is partly
+# his job: the Defense section says so whenever it shows the bar.
+FOULS_ROLE_NOTE = (
+    "Fouls/36 partly reflects role: rim protectors challenge more shots and foul "
+    "more, so a short Fouls/36 bar for a center can reflect his job rather than his defense."
+)
 
 # mart_player_defense shows on/off from this many minutes in a season.
 ON_OFF_MIN_MINUTES = 500
