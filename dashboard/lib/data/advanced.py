@@ -76,6 +76,9 @@ SCORING_COLUMNS = (
     "off_screen_share",
     "putback_share",
     "misc_share",
+    # Fouls drawn (2005-06 on): the Similar players tab shows it, the model
+    # doesn't use it.
+    "fouls_drawn_per_36",
 )
 
 
@@ -85,15 +88,21 @@ def similarity_pool(season: str) -> pd.DataFrame:
     mart) and fouls_per_36, rim_share, contests_per_36,
     deflections_per_36 and screen_assists_per_36 (the defense mart), and
     SCORING_COLUMNS (the scoring mart). rim_share is the share of the shots
-    he defended that came at the rim. A warehouse published before one of
-    those marts or columns gets them as nulls, and the model leaves them
-    out."""
+    he defended that came at the rim. d_fg_pct_diff (the defense mart) and
+    fouls_drawn_per_36 come along for the Similar players tab's views; the
+    model doesn't use them. A warehouse published before one of those marts
+    or columns gets them as nulls, and the model leaves them out."""
     has_bio = objects_exist("main_marts.mart_player_bio")
     has_defense = objects_exist("main_marts.mart_player_defense")
     bio = "b.height_inches" if has_bio else "null::double"
     screens = (
         "d.screen_assists_per_36"
         if has_defense and _has_column("mart_player_defense", "screen_assists_per_36")
+        else "null::double"
+    )
+    opp_fg = (
+        "d.d_fg_pct_diff"
+        if has_defense and _has_column("mart_player_defense", "d_fg_pct_diff")
         else "null::double"
     )
     defense = (
@@ -133,6 +142,7 @@ def similarity_pool(season: str) -> pd.DataFrame:
             {bio} as height_inches,
             {defense},
             {screens} as screen_assists_per_36,
+            {opp_fg} as d_fg_pct_diff,
             {scoring}
         from main_marts.mart_player_season s{joins}
         where s.season = ?

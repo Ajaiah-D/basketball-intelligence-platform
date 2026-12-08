@@ -156,6 +156,46 @@ TERMS = {
         "Personal fouls opponents committed on him per 36 minutes, shooting "
         "fouls and the rest: how often he draws contact. NBA figure, from 2005-06."
     ),
+    # The Similar players tab's views: shares of his shots, of his
+    # possessions and of the shots he defended
+    "Rim %": (
+        "The share of his shots taken in the restricted area, the half-circle "
+        "under the basket (NBA shot locations, from 1996-97)."
+    ),
+    "Mid %": "The share of his shots that were mid-range twos, outside the paint.",
+    "Corner 3 %": "The share of his shots that were corner threes, the shortest three.",
+    "Above-break 3 %": "The share of his shots that were threes from above the break.",
+    "3PA/36": "Three-point attempts per 36 minutes on the court.",
+    "Iso %": (
+        "The share of his possessions that were isolations: one-on-one with no "
+        "screen (Synergy play types, from 2015-16)."
+    ),
+    "PnR handler %": (
+        "The share of his possessions finished as the pick-and-roll ball "
+        "handler (Synergy, from 2015-16)."
+    ),
+    "Roll man %": (
+        "The share of his possessions finished as the screener in a "
+        "pick-and-roll, rolling or popping (Synergy, from 2015-16)."
+    ),
+    "Post-up %": (
+        "The share of his possessions finished from a post-up, back to the "
+        "basket (Synergy, from 2015-16)."
+    ),
+    "Spot-up %": (
+        "The share of his possessions finished catching and shooting or "
+        "attacking off a pass (Synergy, from 2015-16)."
+    ),
+    "Rim share (def)": (
+        "Of the shots he defended as the closest defender, the share that came "
+        "within 6 feet of the basket: how much of his defense is at the rim. "
+        "NBA player tracking, from 2013-14."
+    ),
+    "Screen assists/36": (
+        "Screens he set that led straight to a teammate's basket, per 36 minutes "
+        "(hustle tracking, from 2016-17)."
+    ),
+    "Height": "His listed height.",
     "GmSc": _GMSC,
     "P/36": "Points per 36 minutes: his scoring rate if he played a starter's minutes.",
     "P/100": "Points per 100 possessions: his scoring rate with team pace taken out.",

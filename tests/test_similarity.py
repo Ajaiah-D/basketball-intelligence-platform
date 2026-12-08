@@ -290,6 +290,10 @@ def test_a_warehouse_without_screen_assists_gets_them_as_nulls(tmp_path):
         pool = advanced.similarity_pool("2024-25")
     core.clear_caches()
     assert pool["screen_assists_per_36"].isna().all()
+    # The Similar tab's Defense view reads opponents' FG% from the same mart.
+    assert pool["d_fg_pct_diff"].isna().all()
+    # And fouls drawn from the scoring mart, which this warehouse lacks.
+    assert pool["fouls_drawn_per_36"].isna().all()
     assert pool["rim_share"].tolist() == [0.25]
 
 
@@ -318,6 +322,13 @@ def test_a_warehouse_without_the_scoring_mart_gets_the_shot_diet_as_nulls(tmp_pa
     assert len(pool) == 1
     for column in advanced.SCORING_COLUMNS:
         assert pool[column].isna().all(), column
+
+
+def test_the_model_does_not_use_the_columns_only_the_views_show():
+    """d_fg_pct_diff and fouls drawn are in the pool for the Similar tab's
+    views; adding them left the ranking as it was."""
+    features = {f for b in S.BLOCKS for f in b.features}
+    assert not {"d_fg_pct_diff", "fouls_drawn_per_36"} & features
 
 
 def test_the_scoring_mart_adds_the_shot_diet_and_play_types(tmp_path):

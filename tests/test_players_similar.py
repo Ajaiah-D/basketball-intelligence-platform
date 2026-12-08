@@ -7,7 +7,7 @@ import pytest
 import streamlit as st
 from streamlit.testing.v1 import AppTest
 
-from dashboard.lib import similarity
+from dashboard.lib import glossary, similarity
 from dashboard.lib.advanced_metrics import minutes_floor
 from dashboard.lib.data import advanced, seasons
 from dashboard.lib.state import PLAYERS_PICK_KEY
@@ -48,22 +48,31 @@ def _app(season: str, name: str) -> AppTest:
     return at
 
 
-def _qualified_player(con) -> tuple[str, int, str]:
-    """(season, player_id, name) of the season's minutes leader."""
-    season = _season()
+def _qualified_player(con, season: str | None = None) -> tuple[str, int, str]:
+    """(season, player_id, name) of the season's minutes leader (the
+    newest season with advanced stats unless given)."""
+    season = season or _season()
     pool = advanced.player_advanced(season)
     top = _unique(pool).sort_values("minutes", ascending=False).iloc[0]
     return season, int(top["player_id"]), str(top["player_name"])
 
 
-def _table(at: AppTest, player_id: int, season: str) -> pd.DataFrame:
-    """The table as drawn: his own line first, then the matches."""
-    return at.dataframe(key=f"{similar.SIMILAR_TABLE_KEY}_{player_id}_{season}").value
+def _table(at: AppTest, player_id: int, season: str, view: str = similar.OVERVIEW) -> pd.DataFrame:
+    """The table as drawn in `view`: his own line first, then the matches."""
+    return at.dataframe(key=similar.similar_table_key(player_id, season, view)).value
 
 
-def _matches(at: AppTest, player_id: int, season: str) -> pd.DataFrame:
+def _matches(
+    at: AppTest, player_id: int, season: str, view: str = similar.OVERVIEW
+) -> pd.DataFrame:
     """The table's matches, without his own line on top."""
-    return _table(at, player_id, season).iloc[1:].reset_index(drop=True)
+    return _table(at, player_id, season, view).iloc[1:].reset_index(drop=True)
+
+
+def _show(at: AppTest, view: str) -> None:
+    """Pick `view` on the switch above the list."""
+    at.button_group(key=similar.SIMILAR_VIEW_KEY).set_value(view).run()
+    assert not at.exception, at.exception
 
 
 def _captions(at: AppTest) -> str:
@@ -244,3 +253,221 @@ def test_the_caption_says_small_play_type_samples_are_shrunk_only_when_used():
     caption = similar.method_caption(before, 500, 300, "2010-11")
     assert "pulled toward" not in caption
     assert "2010-11 has no data for Play type." in caption
+
+
+# --- The views: the same list, the stats behind one part of the match ------------
+
+
+def test_the_views_and_their_columns():
+    assert list(similar.VIEWS) == [
+        "Overview",
+        "Scoring style",
+        "Defense",
+        "Rebounding & creation",
+    ]
+    assert similar.VIEWS["Scoring style"].stats == [
+        "restricted_area_share",
+        "mid_range_share",
+        "corner_three_share",
+        "above_break_three_share",
+        "threes_per_36",
+        "free_throw_rate",
+        "fouls_drawn_per_36",
+        "isolation_share",
+        "pnr_handler_share",
+        "pnr_roll_share",
+        "post_up_share",
+        "spot_up_share",
+    ]
+    assert similar.VIEWS["Scoring style"].blocks == ["Shot diet", "Play type"]
+    assert similar.VIEWS["Defense"].stats == [
+        "steal_pct",
+        "block_pct",
+        "rim_share",
+        "contests_per_36",
+        "deflections_per_36",
+        "fouls_per_36",
+        "d_fg_pct_diff",
+    ]
+    assert similar.VIEWS["Defense"].blocks == ["Defense"]
+    assert similar.VIEWS["Rebounding & creation"].stats == [
+        "offensive_rebound_pct",
+        "defensive_rebound_pct",
+        "height_inches",
+        "assist_pct",
+        "turnover_pct",
+        "screen_assists_per_36",
+    ]
+    assert similar.VIEWS["Rebounding & creation"].blocks == ["Rebounding", "Creation"]
+    # Every block is a block of the model.
+    names = {b.name for b in similarity.BLOCKS}
+    assert all(set(v.blocks) <= names for v in similar.VIEWS.values())
+
+
+def test_every_view_stat_has_a_header_a_format_and_a_glossary_hover():
+    for view, spec in similar.VIEWS.items():
+        if view == similar.OVERVIEW:
+            continue
+        for col in spec.stats:
+            label, term = similar.VIEW_HEADERS[col]
+            assert label, col
+            assert term is None or term in glossary.TERMS, (col, term)
+            assert col in similar._FORMATS, col
+
+
+def test_the_overview_is_the_list_as_before():
+    pool = pd.DataFrame(columns=[c for c in similar.COLUMNS if c not in ("rank", "similarity")])
+    every = [b.name for b in similarity.BLOCKS]
+    shown = similar.view_columns(similar.OVERVIEW, pool, every)
+    assert shown.columns == similar.COLUMNS + similar.BLOCK_COLUMNS
+    assert shown.missing == shown.sparse == []
+
+
+def _pool(**columns) -> pd.DataFrame:
+    """Ten players, each of `columns` filled with 1.0 for the first n of them."""
+    data = {"player_id": range(10)}
+    for col, n in columns.items():
+        data[col] = [1.0] * n + [None] * (10 - n)
+    return pd.DataFrame(data)
+
+
+def test_a_view_drops_the_stats_the_season_lacks():
+    stats = similar.VIEWS["Scoring style"].stats
+    zones = stats[:4]
+    play_types = stats[7:]
+    # Shot zones for everyone, fouls drawn for nobody, play types for 8 of
+    # the 10 (under similarity.MIN_COVERAGE), the rest missing from the pool.
+    pool = _pool(
+        **dict.fromkeys(zones, 10),
+        threes_per_36=10,
+        free_throw_rate=10,
+        fouls_drawn_per_36=0,
+        **dict.fromkeys(play_types, 8),
+    )
+    shown = similar.view_columns("Scoring style", pool, ["Shot diet"])
+    assert shown.columns == [
+        *similar.IDENTITY,
+        *zones,
+        "threes_per_36",
+        "free_throw_rate",
+        "shot_diet_match",
+    ]
+    assert shown.missing == ["fouls_drawn_per_36"]
+    assert shown.sparse == play_types
+    # The Play type block wasn't used, so its score has no column either.
+    assert "play_type_match" not in shown.columns
+
+
+def test_the_caption_says_why_each_stat_is_left_out():
+    caption = similar.left_out_caption(["isolation_share", "post_up_share"], [], "2010-11")
+    assert caption == (
+        "Left out for 2010-11: Iso %, Post-up % (no Synergy play types before 2015-16)."
+    )
+    # A season after the source starts, with nobody having it: a published
+    # warehouse older than the column.
+    caption = similar.left_out_caption(["fouls_drawn_per_36"], ["spot_up_share"], "2023-24")
+    assert caption == (
+        "Left out for 2023-24: Fouls drawn/36 (not in this data yet); "
+        "Spot-up % (too few 2023-24 players have it)."
+    )
+    caption = similar.left_out_caption(["rim_share", "contests_per_36"], [], "2010-11")
+    assert "Rim share (no defender tracking before 2013-14)" in caption
+    assert "Contests/36 (no hustle tracking before 2016-17)" in caption
+    assert similar.left_out_caption([], [], "2024-25") == ""
+
+
+def test_shares_print_as_percentages():
+    table = pd.DataFrame({"rim_share": [0.4375], "steal_pct": [1.9], "player_name": ["A"]})
+    shown = similar.display_table(table)
+    assert shown["rim_share"].tolist() == [43.75]
+    # Already in points, like TS%: unchanged.
+    assert shown["steal_pct"].tolist() == [1.9]
+    assert similar._FORMATS["height_inches"](83.0) == "6'11\""
+
+
+def test_his_line_is_pinned_on_top_in_every_view(con):
+    season, player_id, name = _qualified_player(con)
+    at = _app(season, name)
+    overview = list(_matches(at, player_id, season)["player_name"])
+    pool = advanced.similarity_pool(season)
+    floor = minutes_floor(pool)
+    result = similarity.rank_similar(pool, player_id, floor, similar.N_DEFAULT)
+    for view, spec in similar.VIEWS.items():
+        _show(at, view)
+        table = _table(at, player_id, season, view)
+        expected = similar.view_columns(view, similarity.qualified(pool, floor), result.blocks)
+        assert list(table.columns) == expected.columns, view
+        me = table.iloc[0]
+        assert me["player_name"] == name and me["rank"] == similar.REFERENCE_RANK
+        # The same ranked list in every view.
+        assert list(table["player_name"].iloc[1:]) == overview, view
+        blocks = [similarity.block_column(b) for b in spec.blocks]
+        for column in [c for c in blocks if c in table.columns]:
+            assert pd.isna(me[column])
+            assert table[column].iloc[1:].between(0, 100).all()
+        if view != similar.OVERVIEW:
+            # Each block the ranking used has its score in its view.
+            assert [c for c in blocks if c in table.columns] == [
+                similarity.block_column(b) for b in spec.blocks if b in result.blocks
+            ]
+
+
+def test_the_scoring_view_shows_shares_as_percentages(con):
+    season, player_id, name = _qualified_player(con)
+    at = _app(season, name)
+    _show(at, "Scoring style")
+    table = _table(at, player_id, season, "Scoring style")
+    pool = advanced.similarity_pool(season)
+    mine = pool[pool["player_id"] == player_id].iloc[0]
+    assert table["restricted_area_share"].iloc[0] == pytest.approx(
+        100 * mine["restricted_area_share"]
+    )
+    assert table[["restricted_area_share", "mid_range_share"]].max().max() <= 100
+
+
+def test_the_view_survives_a_rerun_and_a_visit_to_another_tab(con):
+    season, player_id, name = _qualified_player(con)
+    at = _app(season, name)
+    assert at.button_group(key=similar.SIMILAR_VIEW_KEY).value == similar.OVERVIEW
+    _show(at, "Defense")
+    at.slider(key=similar.SIMILAR_N_KEY).set_value(5).run()
+    assert at.button_group(key=similar.SIMILAR_VIEW_KEY).value == "Defense"
+    assert len(_matches(at, player_id, season, "Defense")) == 5
+    at.session_state["players_tab__next"] = "Player"
+    at.run()
+    at.session_state["players_tab__next"] = "Similar players"
+    at.run()
+    assert not at.exception, at.exception
+    assert at.button_group(key=similar.SIMILAR_VIEW_KEY).value == "Defense"
+    assert "fouls_per_36" in _table(at, player_id, season, "Defense").columns
+
+
+def test_a_season_before_the_tracking_sources_drops_their_columns(con):
+    """1990-91 (in the CI fixtures too) predates shot locations, play
+    types, fouls drawn and tracking: those views keep what the box score
+    has and say what is left out."""
+    season, player_id, name = _qualified_player(con, "1990-91")
+    at = _app(season, name)
+    _show(at, "Scoring style")
+    table = _table(at, player_id, season, "Scoring style")
+    # Three-point volume and FT rate still make a Shot diet block.
+    assert list(table.columns) == [
+        *similar.IDENTITY,
+        "threes_per_36",
+        "free_throw_rate",
+        "shot_diet_match",
+    ]
+    caption = _captions(at)
+    assert "no shot locations before 1996-97" in caption
+    assert "no fouls drawn before 2005-06" in caption
+    assert "no Synergy play types before 2015-16" in caption
+    _show(at, "Defense")
+    table = _table(at, player_id, season, "Defense")
+    assert list(table.columns) == [
+        *similar.IDENTITY,
+        "steal_pct",
+        "block_pct",
+        "fouls_per_36",
+        "defense_match",
+    ]
+    assert "no defender tracking before 2013-14" in _captions(at)
