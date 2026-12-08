@@ -284,8 +284,33 @@ def test_league_player_rows_join_the_defense_columns_the_mart_has(diagnosis_ware
     assert (rows["on_court_def_rating"] == 110.0).all()
     assert rows["d_fg_pct_diff"].isna().all()
     assert rows["deflections_per_36"].isna().all()
+    assert rows.loc[1, "fouls_per_36"] == pytest.approx(2.1)
+    # No scoring mart (a warehouse published before it): fouls drawn are null.
+    assert rows["fouls_drawn_per_36"].isna().all()
     # The join keeps one row per player.
     assert rows.index.tolist() == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("has_column", [True, False])
+def test_league_player_rows_take_fouls_drawn_from_the_scoring_mart(diagnosis_warehouse, has_column):
+    """Fouls drawn come from mart_player_scoring when it has them; a scoring
+    mart published before the column gives nulls, not a binder error."""
+    column = ", 6.5 as fouls_drawn_per_36" if has_column else ""
+    with duckdb.connect(str(diagnosis_warehouse)) as con:
+        con.execute(
+            "create table main_marts.mart_player_scoring as select ? as season, "
+            f"1 as player_id, 0.3 as restricted_area_share{column}",
+            [SEASON],
+        )
+    data_core.clear_caches()
+    rows = diagnosis.league_player_rows(SEASON, 1).set_index("player_id")
+    assert set(diagnosis.SCATTER_SCORING_COLUMNS) <= set(rows.columns)
+    assert rows.index.tolist() == [1, 2, 3, 4, 5]
+    if has_column:
+        assert rows.loc[1, "fouls_drawn_per_36"] == 6.5
+        assert rows.loc[[2, 3, 4, 5], "fouls_drawn_per_36"].isna().all()
+    else:
+        assert rows["fouls_drawn_per_36"].isna().all()
 
 
 def test_league_player_rows_without_the_defense_mart(diagnosis_warehouse):
@@ -295,6 +320,7 @@ def test_league_player_rows_without_the_defense_mart(diagnosis_warehouse):
     rows = diagnosis.league_player_rows(SEASON, 1)
     assert len(rows) == len(PLAYERS)
     assert rows[list(diagnosis.SCATTER_DEFENSE_COLUMNS)].isna().all().all()
+    assert rows[list(diagnosis.SCATTER_SCORING_COLUMNS)].isna().all().all()
 
 
 # --- The real warehouse ----------------------------------------------------------

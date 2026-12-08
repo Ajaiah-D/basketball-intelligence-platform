@@ -6,8 +6,9 @@ The three marts these read (mart_team_profile, mart_player_percentiles,
 mart_player_defense) are newer than some published warehouses, so a page
 checks profile_available() before calling anything else here.
 league_player_rows() needs only mart_player_season and works on any
-warehouse: its defense columns come back null where the warehouse lacks
-the defense mart or one of its columns. The Compare tab needs just the percentiles mart
+warehouse: its defense and fouls-drawn columns come back null where the
+warehouse lacks the defense or scoring mart or one of their columns. The
+Compare tab needs just the percentiles mart
 (percentiles_available()).
 """
 
@@ -216,25 +217,40 @@ SCATTER_DEFENSE_COLUMNS = (
     "charges_per_36",
     "loose_balls_per_36",
     "box_outs_per_36",
+    "fouls_per_36",
     "on_court_def_rating",
     "def_on_minus_off",
 )
+
+# What league_player_rows takes from mart_player_scoring: fouls drawn
+# (2005-06 on), newer than some published warehouses.
+SCATTER_SCORING_COLUMNS = ("fouls_drawn_per_36",)
+
+
+def _guarded(alias: str, has: set[str], columns: tuple[str, ...]) -> list[str]:
+    """`alias`.column for each of `columns` the mart has (`has`, its
+    columns) and a null for the rest, so a published warehouse older than a
+    column reads it as null instead of failing to bind."""
+    return [f"{alias + '.' + col if col in has else 'null::double'} as {col}" for col in columns]
 
 
 def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
     """Every player in `season` with min_games+ games and each stat the
     player scatter offers, under mart_player_season's names, plus team (his
-    last) and team_label (every team, "CHI → BOS"), and
-    SCATTER_DEFENSE_COLUMNS from mart_player_defense.
+    last) and team_label (every team, "CHI → BOS"),
+    SCATTER_DEFENSE_COLUMNS from mart_player_defense and
+    SCATTER_SCORING_COLUMNS from mart_player_scoring.
 
-    The defense columns are null where the source doesn't cover the season
-    (tracking from 2013-14, hustle from 2016-17, on/off at 500+ minutes),
-    and on a published warehouse older than the mart or a column of it, so
-    the scatter can't hit a catalog or binder error there."""
+    Those columns are null where the source doesn't cover the season
+    (tracking from 2013-14, hustle from 2016-17, on/off at 500+ minutes,
+    fouls drawn from 2005-06), and on a published warehouse older than the
+    mart or a column of it, so the scatter can't hit a catalog or binder
+    error there."""
     has = _columns("mart_player_defense")
+    scoring_has = _columns("mart_player_scoring")
     defense = ",\n            ".join(
-        f"{'d.' + col if col in has else 'null::double'} as {col}"
-        for col in SCATTER_DEFENSE_COLUMNS
+        _guarded("d", has, SCATTER_DEFENSE_COLUMNS)
+        + _guarded("c", scoring_has, SCATTER_SCORING_COLUMNS)
     )
     join = (
         " left join main_marts.mart_player_defense d"
@@ -242,6 +258,11 @@ def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
         if has
         else ""
     )
+    if scoring_has:
+        join += (
+            " left join main_marts.mart_player_scoring c"
+            " on c.season = s.season and c.player_id = s.player_id"
+        )
     return q(
         f"""
         select

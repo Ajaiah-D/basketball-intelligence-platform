@@ -7,8 +7,10 @@ follows the sidebar when that changes, but it never writes back, so looking
 at another year here leaves the All players tab where it was.
 
 The defense stats exist only for some seasons (defender tracking from
-2013-14, hustle from 2016-17, the NBA's on-court rating from 1996-97), so the
-pickers offer one only when the season box's season has values for it.
+2013-14, hustle from 2016-17, the NBA's on-court rating from 1996-97), and so
+do fouls drawn (2005-06 on), so the pickers offer one only when the season
+box's season has values for it. Fouls per 36 come from the box scores and
+are offered every season.
 """
 
 from typing import NamedTuple
@@ -70,6 +72,8 @@ METRICS: dict[str, Metric] = {
     "block_pct": Metric("BLK%", "BLK%", "pct"),
     "three_point_attempt_rate": Metric("3PA rate", "3PA rate (player)", "ratio"),
     "free_throw_rate": Metric("FT rate", "FT rate (player)", "ratio"),
+    # From mart_player_scoring (the NBA's PFD, 2005-06 on).
+    "fouls_drawn_per_36": Metric("Fouls drawn/36", "Fouls drawn/36", "per36"),
     "plus_minus": Metric("+/-", "+/-", "signed"),
     "player_impact_estimate": Metric("PIE", "PIE", "pct"),
     "game_score": Metric("Game score", "Game score", "plain"),
@@ -84,6 +88,7 @@ METRICS: dict[str, Metric] = {
     "charges_per_36": Metric("Charges/36", "Charges/36", "per36"),
     "loose_balls_per_36": Metric("Loose balls/36", "Loose balls/36", "per36"),
     "box_outs_per_36": Metric("Box-outs/36", "Box-outs/36", "per36"),
+    "fouls_per_36": Metric("Fouls/36", "Fouls/36", "per36"),
     "on_court_def_rating": Metric("Def rating", "Def rating", "plain"),
     "def_on_minus_off": Metric("On/off", "On/off", "signed"),
 }
@@ -92,6 +97,7 @@ METRICS: dict[str, Metric] = {
 # season box's season has some. The others are on every season's picker,
 # and one a season lacks (PIE before 1996-97) gets an info line instead.
 SEASONAL = (
+    "fouls_drawn_per_36",
     "d_fg_pct_diff",
     "rim_fg_pct",
     "deflections_per_36",
@@ -103,13 +109,14 @@ SEASONAL = (
     "def_on_minus_off",
 )
 
-# Turnover rate and the defense stats where opponents scoring less is the
-# point. The player frame has no rank columns to derive that from (the team
+# Turnover rate, fouls committed and the defense stats where opponents
+# scoring less is the point. The player frame has no rank columns to derive that from (the team
 # scatter reads it off its ranks), so they are named here.
 LOWER_IS_BETTER = (
     "turnover_pct",
     "d_fg_pct_diff",
     "rim_fg_pct",
+    "fouls_per_36",
     "on_court_def_rating",
     "def_on_minus_off",
 )

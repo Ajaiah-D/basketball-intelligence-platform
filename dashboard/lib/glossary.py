@@ -150,6 +150,12 @@ TERMS = {
         "player's teams weighted by his minutes on each; from 1996-97 to "
         "2006-07 an estimate, only for players with one team all season."
     ),
+    # Fouls drawn (mart_player_scoring), the Players scatter and the Similar
+    # players tab's Scoring style view
+    "Fouls drawn/36": (
+        "Personal fouls opponents committed on him per 36 minutes, shooting "
+        "fouls and the rest: how often he draws contact. NBA figure, from 2005-06."
+    ),
     "GmSc": _GMSC,
     "P/36": "Points per 36 minutes: his scoring rate if he played a starter's minutes.",
     "P/100": "Points per 100 possessions: his scoring rate with team pace taken out.",

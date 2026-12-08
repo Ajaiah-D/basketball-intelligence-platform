@@ -14,7 +14,7 @@ from streamlit.testing.v1 import AppTest
 from dashboard.lib import glossary
 from dashboard.lib import stats as stats_lib
 from dashboard.lib import theme as T
-from dashboard.lib.data import diagnosis, players, seasons
+from dashboard.lib.data import advanced, diagnosis, players, seasons
 from dashboard.views.players import scatter
 
 SCRIPT = """
@@ -291,9 +291,51 @@ MODERN = "2024-25"  # tracking, hustle and on/off (in the CI fixtures too)
 PRE_DEFENSE = "1990-91"  # before every defense source
 
 
+def _has_fouls_drawn() -> bool:
+    """Whether the warehouse has fouls drawn: one published before them has
+    the scoring mart without the column."""
+    return "fouls_drawn_per_36" in advanced._columns("mart_player_scoring")
+
+
 def test_a_modern_season_offers_every_defense_metric(con):
     offered = scatter.offered(diagnosis.league_player_rows(MODERN, 1))
-    assert offered == list(scatter.METRICS)
+    expected = list(scatter.METRICS)
+    if not _has_fouls_drawn():
+        # An older published warehouse: everything but fouls drawn.
+        expected.remove("fouls_drawn_per_36")
+    assert offered == expected
+
+
+def test_fouls_are_offered_every_season_and_fouls_drawn_only_when_there(con):
+    """Fouls per 36 come from the box scores, so 1990-91 has them; fouls
+    drawn start in 2005-06."""
+    assert "fouls_per_36" not in scatter.SEASONAL
+    assert "fouls_drawn_per_36" in scatter.SEASONAL
+    old = scatter.offered(diagnosis.league_player_rows(PRE_DEFENSE, 1))
+    assert "fouls_per_36" in old and "fouls_drawn_per_36" not in old
+    modern = scatter.offered(diagnosis.league_player_rows(MODERN, 1))
+    assert ("fouls_drawn_per_36" in modern) == _has_fouls_drawn()
+
+
+@pytest.mark.full_warehouse
+def test_fouls_drawn_are_offered_from_2005_06(con):
+    if not _has_fouls_drawn():
+        pytest.skip("warehouse published before fouls drawn")
+    assert "fouls_drawn_per_36" not in scatter.offered(diagnosis.league_player_rows("2004-05", 1))
+    assert "fouls_drawn_per_36" in scatter.offered(diagnosis.league_player_rows("2005-06", 1))
+
+
+def test_fouls_drawn_plot_against_free_throw_rate(con):
+    if not _has_fouls_drawn():
+        pytest.skip("warehouse published before fouls drawn")
+    at = _app(MODERN)
+    at.selectbox(key=scatter.X_KEY).select("fouls_drawn_per_36").run()
+    at.selectbox(key=scatter.Y_KEY).select("free_throw_rate").run()
+    assert not at.exception, at.exception
+    fig = _chart(at)
+    assert fig["layout"]["xaxis"]["title"]["text"] == "Fouls drawn/36"
+    # Drawing fouls is neither good nor bad on its own: not reversed.
+    assert fig["layout"]["xaxis"].get("autorange") != "reversed"
 
 
 def test_a_season_before_the_defense_sources_offers_none_of_them(con):
@@ -344,7 +386,9 @@ def test_a_defense_pick_falls_back_when_the_season_lacks_it(con):
     assert _chart(at)["layout"]["xaxis"]["title"]["text"] == "PTS"
 
 
-@pytest.mark.parametrize("key", ["on_court_def_rating", "d_fg_pct_diff", "rim_fg_pct"])
+@pytest.mark.parametrize(
+    "key", ["on_court_def_rating", "d_fg_pct_diff", "rim_fg_pct", "fouls_per_36"]
+)
 def test_lower_is_better_defense_runs_high_to_low(con, key):
     at = _app(MODERN)
     at.selectbox(key=scatter.Y_KEY).select(key).run()
@@ -365,3 +409,5 @@ def test_defense_values_print_in_their_units():
     assert scatter.format_value("d_fg_pct_diff", -2.8) == "-2.8"
     assert scatter.format_value("rim_fg_pct", 61.4) == "61.4%"
     assert scatter.format_value("on_court_def_rating", 109.74) == "109.7"
+    assert scatter.format_value("fouls_per_36", 2.754) == "2.75"
+    assert scatter.format_value("fouls_drawn_per_36", 6.884) == "6.88"
