@@ -110,6 +110,7 @@ Game data comes from the **unofficial stats.nba.com API** via the
 | Team box scores | `LeagueGameLog` (team mode) | team × game | 1 per season |
 | Play-by-play | `PlayByPlayV3` | event | **1 per game** |
 | Player advanced stats | `LeagueDashPlayerStats` (Advanced) | player × season | 1 per season |
+| Player base stats, for fouls drawn (PFD) | `LeagueDashPlayerStats` (Base) | player × season | 1 per season, 2005-06 on |
 | Team advanced stats | `LeagueDashTeamStats` (Advanced) | team × season | 1 per season |
 | Schedule | `ScheduleLeagueV2` | game, including unplayed | 1 per season |
 | Player index | `CommonAllPlayers` | player (all-time) | 1 |
@@ -201,7 +202,8 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   stat, 5-game rolling average), shooting against the league, advanced stats
   and defense as percentiles among players over a minutes floor (defense
   uses the NBA's defender tracking from 2013-14 and hustle stats from
-  2016-17), and a game log tinted
+  2016-17, plus fouls per 36 from the box score, where fewer rank higher
+  though rim protectors foul more as part of the job), and a game log tinted
   green or red against his own season average. *Similar players* ranks the
   players whose season plays most like his (5 to 25 of them). The profile is
   split into weighted blocks: shot diet 1.5 (share of his shots at the rim,
@@ -217,13 +219,18 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   aren't matched just for being stars; `scripts/evaluate_similarity.py`
   scores the model (a player's season should find his own next season, and
   a list of known pairs should hold) and writes
-  [docs/similarity-evaluation.md](docs/similarity-evaluation.md). A click
-  on a row opens that player. *Compare* opens on the player you have open,
+  [docs/similarity-evaluation.md](docs/similarity-evaluation.md). A switch
+  shows the same list four ways: the Overview (box score and every block's
+  match score), Scoring style (shot zones, 3PA/36, free-throw rate, fouls
+  drawn per 36 and play types), Defense, and Rebounding & creation, each
+  with its blocks' match scores and his own line on top; a stat the season
+  lacks is left out with a note. A click on a row opens that player. *Compare* opens on the player you have open,
   or the season's top scorers when nobody is. It sets two player-seasons from any era side by
   side: a percentile radar, with each player ranked against his own season's
   qualified players, plus per-game bars. *Scatter* plots any two player stats
   for a season, with a minimum-games and team filter; the Defense section's
-  stats are offered for the seasons their source covers
+  stats (fouls per 36 included) and fouls drawn per 36 (2005-06 on) are
+  offered for the seasons their source covers
 - **Teams**: three tabs. *Team* has record and seed, net/offensive/defensive
   rating and pace with league ranks, the team's payroll, home/away, last-10,
   streak, close-game and vs-winning-team records and a per-game margin chart.
@@ -331,8 +338,9 @@ python ingestion\nba_ingest.py --birthdate-backfill --pbp-games 0
 #     to the code reaches older seasons only through a backfill:
 python ingestion\nba_ingest.py --backfill 2007-08 --pbp-games 0
 
-# 2e. Shot locations (1996-97 on, one request per season) and play types
-#     (2015-16 on, one request per play type per season), for Similar players:
+# 2e. Shot locations (1996-97 on, one request per season), play types
+#     (2015-16 on, one request per play type per season) and base stats for
+#     fouls drawn (2005-06 on, one request per season), for Similar players:
 python ingestion\nba_ingest.py --backfill 1996-97 --pbp-games 0
 
 # 3. Load raw parquet into DuckDB
@@ -416,11 +424,11 @@ explains why it works this way.
       recent games. Game logs land as one parquet per season under
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
-- [x] dbt staging (16 models), intermediate (1) and marts (16), plus salary
-      cap history and team code seeds; 161 dbt tests and 1,161 pytest cases.
+- [x] dbt staging (19 models), intermediate (1) and marts (17), plus salary
+      cap history and team code seeds; 166 dbt tests and 1,186 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
-      era the tests check; the 27 tests that need all seasons are marked
+      era the tests check; the 28 tests that need all seasons are marked
       `full_warehouse` and run locally only
 - [x] Advanced metrics: per-possession ratings, usage and rate stats, four
       factors; shown on Players (All players > Advanced, and the Player tab)
