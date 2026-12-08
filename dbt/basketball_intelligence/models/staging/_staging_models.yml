@@ -100,6 +100,21 @@ models:
       - name: possessions
         tests: [not_null]
 
+  - name: stg_player_base
+    description: >
+      Base stats as season totals, one row per player per season (2005-06
+      on), kept for fouls drawn. The non-negative checks are in
+      assert_player_fouls_drawn.
+    columns:
+      - name: season
+        tests: [not_null]
+      - name: player_id
+        tests: [not_null]
+      - name: base_minutes
+        tests: [not_null]
+      - name: fouls_drawn
+        tests: [not_null]
+
   - name: stg_player_on_off
     description: >
       The team's defensive rating with a player on the floor and off it,

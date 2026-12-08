@@ -68,6 +68,13 @@ sources:
           type). One row per player, team and play type: a traded player has
           a row per team, and a play type under 10 possessions for a team is
           left out by the API.
+      - name: player_base
+        description: >
+          Base player stats per season, 2005-06 on (LeagueDashPlayerStats,
+          Base measure type, season totals), pulled for PFD (personal fouls
+          drawn). One row per player, a traded player's teams already added
+          up. Earlier seasons are not pulled: the API's PFD is nearly all
+          zeros before 2005-06.
       - name: teams
         description: The 30 NBA franchises (nba_api static data).
       - name: schedule

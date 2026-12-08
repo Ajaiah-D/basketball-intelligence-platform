@@ -1,4 +1,4 @@
--- One row per player per season: how he gets his shots. Two parts, each
+-- One row per player per season: how he gets his shots. Three parts, each
 -- null in seasons its source doesn't cover:
 --
 -- Shot diet (1996-97 on, stg_player_shot_locations): the share of his field
@@ -22,6 +22,10 @@
 -- exceed what its rows hold by more than 9 per missing play type (plus 2%
 -- for the rounding of poss_pct) is incomplete, and is left out. A player
 -- with no complete stint has null play types.
+--
+-- Fouls drawn (2005-06 on, stg_player_base): the personal fouls opponents
+-- committed on him per 36 minutes, over the same endpoint's minutes. Null
+-- under 100 minutes, like the per-36 rates in mart_player_defense.
 
 with zones as (
     select
@@ -99,10 +103,22 @@ play_types as (
     group by p.season, p.player_id, t.play_type_possessions
 ),
 
+fouls_drawn as (
+    select
+        season,
+        player_id,
+        case when base_minutes >= 100 then
+            round(36 * fouls_drawn / base_minutes, 2)
+        end as fouls_drawn_per_36
+    from {{ ref('stg_player_base') }}
+),
+
 players as (
     select season, player_id from zones
     union
     select season, player_id from play_types
+    union
+    select season, player_id from fouls_drawn
 )
 
 select
@@ -125,7 +141,9 @@ select
     p.cut_share,
     p.off_screen_share,
     p.putback_share,
-    p.misc_share
+    p.misc_share,
+    f.fouls_drawn_per_36
 from players k
 left join zones z on z.season = k.season and z.player_id = k.player_id
 left join play_types p on p.season = k.season and p.player_id = k.player_id
+left join fouls_drawn f on f.season = k.season and f.player_id = k.player_id

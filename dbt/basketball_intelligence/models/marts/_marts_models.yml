@@ -662,9 +662,10 @@ models:
       of his offensive possessions in each Synergy play type. The API lists
       only play types with 10+ possessions for a team, so the play-type
       shares add up to a little under 1, and a traded player's teams are
-      added up. Each part is null in seasons its source doesn't cover.
+      added up. Fouls drawn per 36 (2005-06 on) is how often opponents foul
+      him. Each part is null in seasons its source doesn't cover.
       Grain checked by assert_mart_grain_is_unique; share ranges and sums by
-      assert_player_scoring_shares.
+      assert_player_scoring_shares; fouls drawn by assert_player_fouls_drawn.
     columns:
       - name: season
         tests: [not_null]
@@ -709,6 +710,11 @@ models:
         description: Share on putbacks (Synergy's OffRebound).
       - name: misc_share
         description: Share Synergy files under miscellaneous.
+      - name: fouls_drawn_per_36
+        description: >
+          Personal fouls opponents committed on him (the NBA's PFD) per 36
+          minutes, over the base stats' own minutes. 2005-06 on, null under
+          100 minutes.
 
   - name: mart_player_bio
     description: >
