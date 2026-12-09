@@ -9,7 +9,7 @@ import math
 
 import pandas as pd
 
-from dashboard.lib import diagnosis, viz_diagnosis
+from dashboard.lib import diagnosis, viz, viz_diagnosis
 from dashboard.lib import theme as T
 
 
@@ -516,19 +516,20 @@ def test_trend_draws_a_bar_per_game_and_a_five_game_line():
     fig = viz_diagnosis.stat_trend(_games(), "PTS", season_avg=17.0)
     bars, line = fig.data[:2]
     assert bars.type == "bar" and list(bars.y) == [10, 12, 14, 16, 18, 20, 22, 24]
-    assert bars.marker.color == T.BASELINE
+    # Hot (red) at or above his 17.0 season average, cold (blue) below.
+    assert list(bars.marker.color) == [T.COLD] * 4 + [T.HOT] * 4
     # The line waits for five games behind it rather than calling one game
     # a 5-game average.
     assert [v != v for v in line.y[:4]] == [True] * 4
     assert list(line.y[4:]) == [14.0, 16.0, 18.0, 20.0]
-    assert line.line.color == T.ACCENT
+    assert line.line.color == T.INK
 
 
 def test_trend_under_five_games_has_bars_and_no_rolling_line():
     # Fewer than five games make no 5-game average; the bars and the season
     # average are the whole chart.
     fig = viz_diagnosis.stat_trend(_games(3), "PTS", season_avg=12.0)
-    assert [t.name for t in fig.data] == ["Game", "season avg 12.0"]
+    assert [t.name for t in fig.data] == ["Game", "season avg 12.0", "Above avg", "Below avg"]
     assert len(fig.layout.annotations) == 0
 
 
@@ -558,7 +559,8 @@ def test_trend_has_a_dashed_line_at_the_season_average():
 
 def test_trend_without_a_season_average_draws_no_reference_line():
     fig = viz_diagnosis.stat_trend(_games(), "TS%", season_avg=math.nan)
-    assert len(fig.layout.shapes) == 0 and len(fig.data) == 2
+    assert len(fig.layout.shapes) == 0
+    assert [t.name for t in fig.data] == ["Game", "5-game avg", "Above avg", "Below avg"]
 
 
 def test_trend_true_shooting_averages_over_shot_volume():
@@ -591,3 +593,65 @@ def test_trend_hover_names_the_opponent():
 def test_trend_with_no_games_is_a_sentence():
     fig = viz_diagnosis.stat_trend(_games().iloc[0:0], "PTS", season_avg=math.nan)
     assert len(fig.data) == 0 and len(fig.layout.annotations) == 1
+
+
+def test_trend_legend_names_the_hot_and_cold_colours_not_the_bars():
+    fig = viz_diagnosis.stat_trend(_games(), "PTS", season_avg=17.0)
+    assert fig.data[0].showlegend is False
+    keys = {t.name: t.marker.color for t in fig.data if t.name in ("Above avg", "Below avg")}
+    assert keys == {"Above avg": T.HOT, "Below avg": T.COLD}
+    # The keys share the bars' slots without pushing them aside.
+    assert fig.layout.barmode == "overlay"
+
+
+def test_hot_and_cold_split_at_the_average_and_fall_back_to_the_mean():
+    values = pd.Series([4.0, 5.0, 6.0, math.nan])
+    assert viz.hot_cold_colors(values, 5.0) == [T.COLD, T.HOT, T.HOT, T.COLD]
+    # No season average: the games' own mean (5.0) splits them.
+    assert viz.hot_cold_colors(values, math.nan) == [T.COLD, T.HOT, T.HOT, T.COLD]
+
+
+def test_hot_and_cold_are_the_diverging_pair_not_the_status_colours():
+    assert (T.HOT, T.COLD) == (T.DIVERGE_NEG, T.DIVERGE_POS)
+    assert {T.HOT, T.COLD}.isdisjoint({T.GOOD, T.CRITICAL})
+
+
+def _seasons() -> pd.DataFrame:
+    """Three seasons in data.players.player_season_breakdown's columns."""
+    return pd.DataFrame(
+        {
+            "season": ["2022-23", "2023-24", "2024-25"],
+            "team": ["SAS", "SAS", "SAS"],
+            "gp": [50, 50, 50],
+            "pts": [10.0, 20.0, 30.0],
+            "ts_pct": [50.0, 60.0, 55.0],
+        }
+    )
+
+
+def test_career_trend_colours_seasons_against_the_whole_career_average():
+    fig = viz.career_trend(_seasons(), "pts", "PTS")
+    bars, line = fig.data[:2]
+    # Career average 20.0: the first season is cold, the other two hot.
+    assert list(bars.marker.color) == [T.COLD, T.HOT, T.HOT]
+    assert bars.showlegend is False and line.line.color == T.INK
+    assert [t.name for t in fig.data[2:]] == ["Above career avg", "Below career avg"]
+
+
+def test_career_trend_as_rate_colours_its_dots_the_same_way():
+    fig = viz.career_trend(_seasons(), "ts_pct", "TS%", as_rate=True)
+    dots = fig.data[0]
+    assert dots.mode == "markers"
+    # Career average 55.0: the 55.0 season sits on it and counts as hot.
+    assert list(dots.marker.color) == [T.COLD, T.HOT, T.HOT]
+    assert [t.mode for t in fig.data[2:]] == ["markers", "markers"]
+
+
+def test_bars_have_square_ends():
+    # The site's look is sharp-cornered (theme RADIUS, baseRadius 2px);
+    # no chart rounds its bars.
+    import pathlib
+
+    for name in ("viz.py", "viz_diagnosis.py"):
+        source = (pathlib.Path(viz.__file__).parent / name).read_text(encoding="utf-8")
+        assert "cornerradius" not in source, name

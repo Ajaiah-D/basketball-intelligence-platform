@@ -31,6 +31,11 @@ SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#008900", "#90
 ACCENT = SERIES[0]  # blue - primary/emphasis hue
 DIVERGE_POS = "#3987e5"  # diverging pair: blue <-> red
 DIVERGE_NEG = "#e66767"
+# Hot and cold: a game (or season) at or above the player's own average, or
+# below it. The diverging pair read as temperature, red hot and blue cold.
+# Not GOOD/CRITICAL: a cold night is not an error state.
+HOT = DIVERGE_NEG
+COLD = DIVERGE_POS
 GOOD = "#0ca30c"  # status - reserved, never a series color
 CRITICAL = "#d03b3b"
 

@@ -66,11 +66,27 @@ def _layout(**overrides) -> dict:
     return base
 
 
+def hot_cold_colors(values: pd.Series, average: float) -> list[str]:
+    """Each value's bar colour: T.HOT at or above `average`, T.COLD below.
+    With no average (NaN) the values' own mean stands in. A missing value
+    gets COLD; it draws no bar, so the colour is never seen."""
+    if average != average:
+        average = float(values.mean())
+    return [T.HOT if v == v and v >= average else T.COLD for v in values]
+
+
+def legend_key(fig: go.Figure, name: str, color: str) -> None:
+    """A legend entry for a colour the bars wear, from a trace with no
+    points of its own."""
+    fig.add_bar(x=[None], y=[None], name=name, marker={"color": color}, hoverinfo="skip")
+
+
 def career_trend(
     seasons_df: pd.DataFrame, stat: str, label: str, weight: str = "gp", as_rate: bool = False
 ) -> go.Figure:
-    """Per-season values (context bars) + weighted career average to date
-    (emphasis line). seasons_df comes from data.players.player_season_breakdown.
+    """Per-season values (bars, or dots for a rate: red for a season at or
+    above his career average, blue below it) + weighted career average to
+    date (the near-white line). seasons_df comes from data.players.player_season_breakdown.
 
     `weight` is what the running average is weighted by. Games played is
     right for per-game stats; a percentage like TS% has to be weighted by
@@ -90,6 +106,10 @@ def career_trend(
         return _empty(f"No {label} data for these seasons")
     w = df[weight] if weight in df else df["gp"]
     df["cum"] = (df[stat] * w).cumsum() / w.cumsum()
+    # Hot and cold seasons against the whole career's weighted average (the
+    # line's last point), not the average to date: an early season would
+    # otherwise be judged against itself.
+    colors = hot_cold_colors(df[stat], float(df["cum"].iloc[-1]))
     fig = go.Figure()
     hover = "%{x} (%{customdata[0]}, %{customdata[1]} GP)<br>%{y:.1f} " + label + "<extra></extra>"
     if as_rate:
@@ -98,7 +118,8 @@ def career_trend(
             y=df[stat],
             name=label,
             mode="markers",
-            marker={"color": T.BASELINE, "size": 10, "line": {"color": T.SURFACE, "width": 2}},
+            showlegend=False,
+            marker={"color": colors, "size": 10, "line": {"color": T.SURFACE, "width": 2}},
             customdata=df[["team", "gp"]],
             hovertemplate=hover,
         )
@@ -107,7 +128,8 @@ def career_trend(
             x=df["season"],
             y=df[stat],
             name=label,
-            marker={"color": T.BASELINE},
+            showlegend=False,
+            marker={"color": colors},
             customdata=df[["team", "gp"]],
             hovertemplate=hover,
         )
@@ -116,7 +138,7 @@ def career_trend(
         y=df["cum"],
         name="Career avg to date",
         mode="lines",
-        line={"color": T.ACCENT, "width": 2},
+        line={"color": T.INK, "width": 2},
         hovertemplate="Career avg: %{y:.1f}<extra></extra>",
     )
     last = df.iloc[-1]
@@ -126,7 +148,7 @@ def career_trend(
         text=f"{last['cum']:.1f}",
         showarrow=False,
         xshift=26,
-        font={"color": T.ACCENT, "size": 12},
+        font={"color": T.INK, "size": 12},
     )
     # season labels like "1984-85" parse as dates unless forced categorical
     xaxis: dict = {
@@ -142,7 +164,20 @@ def career_trend(
     # nine seasons do on a phone but not on a laptop.
     if len(df) > 14:
         xaxis["tickangle"] = -45
-    layout = {"hovermode": "x unified", "bargap": 0.45, "xaxis": xaxis}
+    if as_rate:
+        for name, color in (("Above career avg", T.HOT), ("Below career avg", T.COLD)):
+            fig.add_scatter(
+                x=[None],
+                y=[None],
+                name=name,
+                mode="markers",
+                marker={"color": color, "size": 10},
+                hoverinfo="skip",
+            )
+    else:
+        legend_key(fig, "Above career avg", T.HOT)
+        legend_key(fig, "Below career avg", T.COLD)
+    layout = {"hovermode": "x unified", "bargap": 0.45, "barmode": "overlay", "xaxis": xaxis}
     if as_rate:
         lo = min(df[stat].min(), df["cum"].min())
         hi = max(df[stat].max(), df["cum"].max())
@@ -180,7 +215,7 @@ def _percentile_meters(
         x=[100] * len(rows),
         orientation="h",
         width=bar,
-        marker={"color": T.GRID, "cornerradius": 3},
+        marker={"color": T.GRID},
         hoverinfo="skip",
         showlegend=False,
     )
@@ -189,7 +224,7 @@ def _percentile_meters(
         x=pcts,
         orientation="h",
         width=bar,
-        marker={"color": T.ACCENT, "cornerradius": 3},
+        marker={"color": T.ACCENT},
         # Carried on the bar for the hover; drawn by the annotations below.
         text=texts,
         textposition="none",

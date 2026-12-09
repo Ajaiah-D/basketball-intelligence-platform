@@ -424,7 +424,7 @@ def _with_defense(view: pd.DataFrame) -> pd.DataFrame:
     return view.merge(mart[["player_id", "season", *keep]], on=["player_id", "season"], how="left")
 
 
-def _base_config(ppg_max: float) -> dict:
+def _base_config() -> dict:
     return {
         "player": st.column_config.TextColumn("Player", width="medium"),
         "team_label": st.column_config.TextColumn(
@@ -441,9 +441,7 @@ def _base_config(ppg_max: float) -> dict:
         "span": st.column_config.TextColumn("Span", width="medium"),
         "gp": st.column_config.NumberColumn(**glossary.described("GP")),
         "mpg": st.column_config.NumberColumn(**glossary.described("MIN"), format="%.1f"),
-        "ppg": st.column_config.ProgressColumn(
-            "PTS", format="%.1f", min_value=0, max_value=ppg_max, color=T.ACCENT, width="medium"
-        ),
+        "ppg": st.column_config.NumberColumn("PTS", format="%.1f"),
         "rpg": st.column_config.NumberColumn("REB", format="%.1f"),
         "apg": st.column_config.NumberColumn("AST", format="%.1f"),
         "spg": st.column_config.NumberColumn("STL", format="%.1f"),
@@ -482,24 +480,10 @@ def defense_config() -> dict:
 
 
 def advanced_config(view: pd.DataFrame) -> dict:
-    """The mart columns' formatting, with game score as the bar. Its floor
-    tracks the data instead of assuming zero: game score goes negative for
-    a bad season, and a 0 floor would render those as an empty bar
-    indistinguishable from a replacement-level one."""
-    scores = view["game_score"].dropna() if "game_score" in view else pd.Series(dtype=float)
-    gs_min = float(min(0.0, scores.min())) if len(scores) else 0.0
-    gs_max = float(scores.max()) if len(scores) else 1.0
-    if gs_max <= gs_min:
-        gs_max = gs_min + 1.0
+    """The mart columns' formatting. Every column is a plain number: a fill
+    bar repeats what sorting by the column already shows."""
     return PLAYER_COLUMN_CONFIG | {
-        "game_score": st.column_config.ProgressColumn(
-            **glossary.marked("GmSc"),
-            format="%.1f",
-            width="medium",
-            min_value=gs_min,
-            max_value=gs_max,
-            color=T.ACCENT,
-        ),
+        "game_score": st.column_config.NumberColumn(**glossary.marked("GmSc"), format="%.1f"),
     }
 
 
@@ -515,8 +499,7 @@ def column_config(view: pd.DataFrame, columns: str) -> dict:
     per table, PTS in Basic and game score in Advanced. The PTS bar is
     scaled to the best scorer in `view`, so it still reads as a comparison
     after a filter narrows the rows (guarded: an empty view has no max)."""
-    ppg_max = float(view["ppg"].max()) if len(view) and view["ppg"].notna().any() else 1.0
-    config = _base_config(ppg_max)
+    config = _base_config()
     if columns != "Basic":
         config["ppg"] = st.column_config.NumberColumn("PTS", format="%.1f")
     if columns == "Advanced":
@@ -570,10 +553,10 @@ def _stats_table(view: pd.DataFrame, others: pd.DataFrame, f: Filters, season: s
         column_config=column_config(view, f.columns),
         # st.dataframe takes no callback args, hence the partial.
         on_select=partial(_on_select, key),
-        # Row selection alone only reacts to the checkbox at the left edge;
-        # a click on a name selects that cell and nothing happens. Cell
-        # selection too makes a click anywhere on the row open the player.
-        selection_mode=["single-row", "single-cell"],
+        # Cell selection only: a click anywhere on the row opens the player,
+        # and the grid draws no checkbox column (row selection would add one
+        # that does the same thing as a click on the name).
+        selection_mode="single-cell",
         key=key,
     )
     st.caption("Click a row to open that player. Click a column header to sort.")

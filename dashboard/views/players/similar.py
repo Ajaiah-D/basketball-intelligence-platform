@@ -408,15 +408,11 @@ def _column_config() -> dict:
         ),
         "true_shooting_pct": st.column_config.NumberColumn(**glossary.marked("TS%"), format="%.1f"),
         "usage_pct": PLAYER_COLUMN_CONFIG["usage_pct"],
-        "similarity": st.column_config.ProgressColumn(
+        "similarity": st.column_config.NumberColumn(
             "Match",
             help="How close the two profiles are, all blocks together: 100 is the "
             "same, 0 as different as a typical player in the pool",
             format="%.0f",
-            min_value=0.0,
-            max_value=100.0,
-            color=T.ACCENT,
-            width="medium",
         ),
         **_view_config(),
         **blocks,
@@ -538,8 +534,9 @@ def render_similar(default_rows: pd.DataFrame | None, season: str) -> None:
         row_height=38,
         column_config=_column_config(),
         on_select=partial(_on_select, key),
-        # Cell selection too, so a click anywhere on the row opens him.
-        selection_mode=["single-row", "single-cell"],
+        # Cell selection only: a click anywhere on the row opens him, with no
+        # checkbox column.
+        selection_mode="single-cell",
         key=key,
     )
     gaps = left_out_caption(shown.missing, shown.sparse, at)

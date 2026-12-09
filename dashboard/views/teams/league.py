@@ -19,7 +19,6 @@ import pandas as pd
 import streamlit as st
 
 from dashboard.lib import glossary
-from dashboard.lib import theme as T
 from dashboard.lib.data import advanced
 from dashboard.lib.tabs import open_tab
 from dashboard.lib.widget_state import choice, selected_position, table_key
@@ -112,17 +111,10 @@ def _frame(season: str, standings: pd.DataFrame) -> pd.DataFrame:
 
 
 def _column_config(view: pd.DataFrame) -> dict:
-    """Every column's header, hover text and format, with net rating as the
-    one bar. The bar is centred on zero, running as far each way as the
-    largest net rating in view either side of it: a bar from zero would
-    leave every negative rating empty, and a lopsided range would put an
-    even team off the middle. The signed value beside the bar says which
-    side of zero a team is on. PCT is written as the Standings tab writes
-    it (0.780), so the two tabs agree."""
-    net = view["net_rating"].dropna() if "net_rating" in view else pd.Series(dtype=float)
-    reach = float(net.abs().max()) if len(net) else 0.0
-    if not reach > 0:
-        reach = 1.0
+    """Every column's header, hover text and format, all plain numbers. Net
+    rating is signed (+5.2, -3.1), so its sign says which side of zero a
+    team is on. PCT is written as the Standings tab writes it (0.780), so
+    the two tabs agree."""
     return {
         "team_name": st.column_config.TextColumn("Team", width="medium"),
         "w": st.column_config.NumberColumn("W"),
@@ -139,13 +131,8 @@ def _column_config(view: pd.DataFrame) -> dict:
             col: st.column_config.NumberColumn(**glossary.marked(label, term), format="%.1f")
             for col, (label, term) in RATE_TERMS.items()
         },
-        "net_rating": st.column_config.ProgressColumn(
-            **glossary.marked("NET", "Net rating"),
-            format="%+.1f",
-            min_value=-reach,
-            max_value=reach,
-            color=T.ACCENT,
-            width="medium",
+        "net_rating": st.column_config.NumberColumn(
+            **glossary.marked("NET", "Net rating"), format="%+.1f"
         ),
     }
 
@@ -206,9 +193,9 @@ def render_team_stats(season: str, standings: pd.DataFrame) -> None:
         column_config=_column_config(view),
         # st.dataframe takes no callback args, hence the partial.
         on_select=partial(_on_select, key),
-        # Row selection alone only reacts to the checkbox at the left edge;
-        # cell selection too makes a click anywhere on the row open the team.
-        selection_mode=["single-row", "single-cell"],
+        # Cell selection only: a click anywhere on the row opens the team,
+        # with no checkbox column.
+        selection_mode="single-cell",
         key=key,
     )
     _captions(view, has_mart)

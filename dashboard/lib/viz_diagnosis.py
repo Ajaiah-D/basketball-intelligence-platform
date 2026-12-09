@@ -18,7 +18,7 @@ from core.fmt import matchup, ordinal
 
 from . import diagnosis, glossary
 from . import theme as T
-from .viz import _empty, _layout
+from .viz import _empty, _layout, hot_cold_colors, legend_key
 
 # The profile's diverging scale: the bottom of the league (red) through a
 # neutral gray to the top (green). Colour only encodes the percentile; no
@@ -183,7 +183,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
         y=ys,
         x=xs,
         orientation="h",
-        marker={"color": colors, "cornerradius": 4},
+        marker={"color": colors},
         text=texts,
         textposition=positions,
         insidetextanchor="end",
@@ -674,9 +674,10 @@ def _rolling(games: pd.DataFrame, stat: GameStat, window: int) -> pd.Series:
 
 
 def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
-    """One stat game by game (a neutral bar per game), its 5-game rolling
-    average (the accent line) and a dashed line at `season_avg`, his season
-    figure from mart_player_season. `games` is data.players.player_games,
+    """One stat game by game (a bar per game, red at or above his season
+    average and blue below it: hot and cold nights), its 5-game rolling
+    average (the near-white line) and a dashed line at `season_avg`, his
+    season figure from mart_player_season. `games` is data.players.player_games,
     oldest first; `stat` is a GAME_STATS key, named in the title.
 
     The rolling line only starts once there are five games behind it: from
@@ -693,12 +694,15 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
     roll = _rolling(games, spec, window)
     value_fmt = f":.{spec.decimals}f"
 
+    values = games[spec.col].astype(float)
     fig = go.Figure()
     fig.add_bar(
         x=dates,
-        y=games[spec.col].astype(float),
+        y=values,
         name="Game",
-        marker={"color": T.BASELINE},
+        # The legend names the two colours instead (the keys below).
+        showlegend=False,
+        marker={"color": hot_cold_colors(values, season_avg)},
         customdata=[
             matchup(away, opp) for away, opp in zip(games["is_away"], games["opp"], strict=True)
         ],
@@ -710,7 +714,8 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             y=roll,
             name=f"{window}-game avg",
             mode="lines",
-            line={"color": T.ACCENT, "width": 2},
+            # Near-white, so it reads over both bar colours.
+            line={"color": T.INK, "width": 2},
             connectgaps=False,
             hovertemplate=f"{window}-game avg: %{{y:.1f}}<extra></extra>",
         )
@@ -729,6 +734,8 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             line={"color": T.MUTED, "width": 1, "dash": "dash"},
             hoverinfo="skip",
         )
+    legend_key(fig, "Above avg", T.HOT)
+    legend_key(fig, "Below avg", T.COLD)
     if roll.notna().any():
         last = roll.last_valid_index()
         fig.add_annotation(
@@ -737,7 +744,7 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             text=f"{roll[last]:.1f}",
             showarrow=False,
             xshift=22,
-            font={"color": T.ACCENT, "size": 12},
+            font={"color": T.INK, "size": 12},
         )
     fig.update_layout(
         **_layout(
@@ -767,6 +774,9 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             },
             hovermode="x unified",
             bargap=0.45,
+            # The legend keys share each date's slot with no bar of their
+            # own; overlay keeps them from squeezing the real bars aside.
+            barmode="overlay",
         )
     )
     return fig

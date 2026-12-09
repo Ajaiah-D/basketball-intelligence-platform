@@ -471,17 +471,10 @@ def test_team_stats_writes_pct_as_the_standings_do(con):
     assert f"<td>{first['pct']:.3f}</td>" in _text(at)
 
 
-def test_the_net_rating_bar_is_centred_on_zero():
-    def bar(ratings: list[float]) -> tuple[float, float]:
-        config = league._column_config(pd.DataFrame({"net_rating": ratings}))["net_rating"]
-        return config["type_config"]["min_value"], config["type_config"]["max_value"]
-
-    # As far each way as the largest rating either side of zero.
-    assert bar([-12.5, 1.0, 8.0]) == (-12.5, 12.5)
-    assert bar([-3.0, 0.5, 9.0]) == (-9.0, 9.0)
-    # Nothing to scale to: a range that still draws.
-    assert bar([]) == (-1.0, 1.0)
-    assert bar([0.0, 0.0]) == (-1.0, 1.0)
+def test_net_rating_is_a_signed_number_not_a_bar():
+    config = league._column_config(pd.DataFrame({"net_rating": [-12.5, 1.0, 8.0]}))["net_rating"]
+    assert config["type_config"]["type"] == "number"
+    assert config["type_config"]["format"] == "%+.1f"
 
 
 def test_the_four_factors_column_set(con):

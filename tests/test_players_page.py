@@ -921,13 +921,13 @@ def test_net_and_pie_show_only_for_a_season_with_official_figures(con):
     assert not set(OFFICIAL) & before
 
 
-def test_the_game_score_bar_starts_at_zero_or_the_lowest_score_in_view():
-    def floor(scores: list[float]) -> float:
-        config = table.advanced_config(pd.DataFrame({"game_score": scores}))
-        return config["game_score"]["type_config"]["min_value"]
-
-    assert floor([3.0, 8.5, 14.0]) == 0.0
-    assert floor([-2.5, 4.0, 11.0]) == -2.5
+def test_the_tables_draw_plain_numbers_not_fill_bars():
+    # A fill bar repeats what sorting by the column shows, and the grid
+    # can only draw it rounded; points and game score are numbers.
+    advanced = table.advanced_config(pd.DataFrame({"game_score": [-2.5, 4.0, 11.0]}))
+    basic = table.column_config(pd.DataFrame({"ppg": [12.0, 30.5]}), "Basic")
+    assert advanced["game_score"]["type_config"]["type"] == "number"
+    assert basic["ppg"]["type_config"]["type"] == "number"
 
 
 def test_a_career_row_click_opens_the_player_tab_on_his_career(con, monkeypatch):
