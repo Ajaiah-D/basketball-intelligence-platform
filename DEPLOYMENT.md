@@ -186,9 +186,12 @@ To change it, delete and redeploy with the same address and secrets:
   variable everything stays under the repo, as before.
 
   It's registered as a Windows Scheduled Task named
-  `BasketballIntelligence-WeeklyRefresh` (action: this repo's
-  `.venv\Scripts\python.exe scripts\weekly_refresh.py`, working directory
-  the repo root). That `.venv` is Python 3.12, installed from the lock
+  `BasketballIntelligence-WeeklyRefresh` (action:
+  `wscript.exe "<repo>\scripts\run_hidden.vbs"`, working directory the repo
+  root). `run_hidden.vbs` runs this repo's
+  `.venv\Scripts\python.exe scripts\weekly_refresh.py` in a hidden console,
+  so no terminal window opens at 6 AM, and passes its exit code back to
+  Task Scheduler. That `.venv` is Python 3.12, installed from the lock
   files like any other checkout (see the README's Setup). **This task lives in Windows, not in git.** Nothing in
   the repo controls whether it's enabled, paused, or what time it fires.
   Checking or changing it requires a shell on the machine it's registered
