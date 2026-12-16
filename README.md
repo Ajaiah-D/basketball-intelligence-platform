@@ -112,6 +112,8 @@ Game data comes from the **unofficial stats.nba.com API** via the
 | Player advanced stats | `LeagueDashPlayerStats` (Advanced) | player × season | 1 per season |
 | Player base stats, for fouls drawn (PFD) | `LeagueDashPlayerStats` (Base) | player × season | 1 per season, 2005-06 on |
 | Team advanced stats | `LeagueDashTeamStats` (Advanced) | team × season | 1 per season |
+| Team play types (offense and defense) | `SynergyPlayTypes` (team, 9 play types x 2 sides) | team x season x play type | 18 per season, 2024-25 on |
+| Team shot zones (taken and allowed) | `LeagueDashTeamShotLocations` (Base and Opponent) | team x season | 2 per season, 2024-25 on |
 | Schedule | `ScheduleLeagueV2` | game, including unplayed | 1 per season |
 | Player index | `CommonAllPlayers` | player (all-time) | 1 |
 | Teams | `nba_api` static data | franchise | 0 |
@@ -231,7 +233,7 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   for a season, with a minimum-games and team filter; the Defense section's
   stats (fouls per 36 included) and fouls drawn per 36 (2005-06 on) are
   offered for the seasons their source covers
-- **Teams**: three tabs. *Team* has record and seed, net/offensive/defensive
+- **Teams**: four tabs. *Team* has record and seed, net/offensive/defensive
   rating and pace with league ranks, the team's payroll, home/away, last-10,
   streak, close-game and vs-winning-team records and a per-game margin chart.
   Three views for investigating a team: *How they rank in the league*
@@ -241,7 +243,16 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   the league median; "defense on/off" is the NBA's lineup number from
   2007-08 and an estimate before, see
   [ADR 0006](docs/adr/0006-known-limitations.md)) and *Compare two stats*
-  (any two team stats across all 30 teams). The roster follows. *Team stats*
+  (any two team stats across all 30 teams). The roster follows.
+  *Scouting* (2024-25 on) shows how a team plays (play-type mix and shot
+  diet against the league, and who carries each play type), its strengths,
+  and a Beware list: each weakness, and which teams are likely able to punish
+  it, labelled Real threat, Star-dependent, Latent or Team-level threat from a
+  team check (they do it often and well) and a personnel check (capable
+  players in their current rotation). It is the one place on the site with
+  labels and likelihood sentences, shown beside the numbers behind them.
+  Flags are likelihoods from season numbers; the tab doesn't know who is
+  injured. *Team stats*
   is every team's table with Basic, Advanced (ratings, pace) and Four Factors
   column sets; a click on a row opens that team. *Standings* has last-5 form
   for either conference or the whole league. A player traded mid-season counts
@@ -424,8 +435,8 @@ explains why it works this way.
       recent games. Game logs land as one parquet per season under
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
-- [x] dbt staging (19 models), intermediate (1) and marts (17), plus salary
-      cap history and team code seeds; 166 dbt tests and 1,186 pytest cases.
+- [x] dbt staging (21 models), intermediate (1) and marts (19), plus salary
+      cap history and team code seeds; 172 dbt tests and 1,240 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
       era the tests check; the 28 tests that need all seasons are marked
