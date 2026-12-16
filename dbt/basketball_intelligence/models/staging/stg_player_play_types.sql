@@ -12,7 +12,8 @@ select
     -- Lower-cased: the API answers "PRRollMan" to a request for "PRRollman".
     lower(cast("PLAY_TYPE" as varchar))  as play_type,
     cast("POSS" as double)               as possessions,
-    cast("POSS_PCT" as double)           as poss_pct
+    cast("POSS_PCT" as double)           as poss_pct,
+    cast("PPP" as double)                as ppp
 from {{ source('raw', 'player_play_types') }}
 qualify row_number() over (
     partition by season, "PLAYER_ID", "TEAM_ID", "PLAY_TYPE" order by "POSS" desc

@@ -198,3 +198,17 @@ models:
         tests: [not_null]
       - name: salary_usd
         tests: [not_null]
+
+  - name: stg_team_play_types
+    description: One row per team, season, side and play type, 2024-25 on.
+    columns:
+      - name: side
+        tests:
+          - accepted_values:
+              values: ['offense', 'defense']
+      - name: ppp
+        tests:
+          - not_null
+
+  - name: stg_team_shot_locations
+    description: One row per team, season and side, 2024-25 on.

@@ -68,6 +68,17 @@ sources:
           type). One row per player, team and play type: a traded player has
           a row per team, and a play type under 10 possessions for a team is
           left out by the API.
+      - name: team_play_types
+        description: >
+          Team possessions by Synergy play type per season, 2024-25 on
+          (SynergyPlayTypes, team level, season totals): 9 play types on
+          offense and on defense (SIDE), one call each.
+      - name: team_shot_locations
+        description: >
+          Team field goals by zone per season, 2024-25 on
+          (LeagueDashTeamShotLocations, "By Zone"): the team's own shots
+          (SIDE offense, Base) and its opponents' (SIDE defense, Opponent),
+          flattened to columns like RESTRICTED_AREA_FGA.
       - name: player_base
         description: >
           Base player stats per season, 2005-06 on (LeagueDashPlayerStats,
