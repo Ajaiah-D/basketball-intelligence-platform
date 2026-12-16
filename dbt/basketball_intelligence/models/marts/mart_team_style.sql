@@ -1,0 +1,131 @@
+-- One row per team, season, side and skill, for the seasons with team
+-- scouting pulls (2024-25 on): how often the team does it (frequency) and how
+-- well (efficiency), with league percentiles. Long format, so a new skill is
+-- new rows, not new columns.
+--
+-- side 'offense' is the team's own attack; 'defense' is what opponents did
+-- against it. efficiency_pctile is always "100 = best for this team": on
+-- defense, allowing fewer points per possession or a lower FG% ranks higher.
+-- frequency_pctile is style, not quality: 100 = does it the most.
+--
+-- skill_group play_type: Synergy share of possessions and points per possession.
+-- skill_group zone:      share of field goal attempts by zone and FG% there.
+-- skill_group factor:    three Four Factors from mart_team_profile, where
+--                        frequency is the factor itself.
+
+with play_types as (
+    select season, team_id, team_abbreviation, side,
+           'play_type' as skill_group, play_type as skill,
+           poss_share as frequency, ppp as efficiency
+    from {{ ref('stg_team_play_types') }}
+),
+
+zones_long as (
+    select season, team_id, side, 'restricted_area' as skill,
+           restricted_area_fga as fga, restricted_area_fgm as fgm
+    from {{ ref('stg_team_shot_locations') }}
+    union all
+    select season, team_id, side, 'paint', paint_fga, paint_fgm
+    from {{ ref('stg_team_shot_locations') }}
+    union all
+    select season, team_id, side, 'mid_range', mid_range_fga, mid_range_fgm
+    from {{ ref('stg_team_shot_locations') }}
+    union all
+    select season, team_id, side, 'corner_three', corner_three_fga, corner_three_fgm
+    from {{ ref('stg_team_shot_locations') }}
+    union all
+    select season, team_id, side, 'above_break_three', above_break_three_fga, above_break_three_fgm
+    from {{ ref('stg_team_shot_locations') }}
+),
+
+team_names as (
+    select distinct season, team_id, team_abbreviation
+    from {{ ref('mart_team_profile') }}
+),
+
+zones as (
+    select
+        z.season, z.team_id, n.team_abbreviation, z.side,
+        'zone' as skill_group, z.skill,
+        100 * z.fga / nullif(sum(z.fga) over (partition by z.season, z.team_id, z.side), 0)
+            as frequency,
+        100 * z.fgm / nullif(z.fga, 0) as efficiency
+    from zones_long z
+    join team_names n on n.season = z.season and n.team_id = z.team_id
+),
+
+scouting_seasons as (
+    select distinct season from {{ ref('stg_team_play_types') }}
+),
+
+profile as (
+    select p.*
+    from {{ ref('mart_team_profile') }} p
+    join scouting_seasons s on s.season = p.season
+),
+
+factors as (
+    select season, team_id, team_abbreviation, 'offense' as side, 'factor' as skill_group,
+           'offensive_rebounding' as skill,
+           offensive_rebound_pct as frequency, offensive_rebound_pct as efficiency
+    from profile
+    union all
+    -- The opponent's offensive rebound rate: 100 minus the team's defensive one.
+    select season, team_id, team_abbreviation, 'defense', 'factor', 'offensive_rebounding',
+           100 - defensive_rebound_pct, 100 - defensive_rebound_pct
+    from profile
+    union all
+    select season, team_id, team_abbreviation, 'offense', 'factor', 'turnovers',
+           turnover_pct, turnover_pct
+    from profile
+    union all
+    select season, team_id, team_abbreviation, 'defense', 'factor', 'turnovers',
+           opp_turnover_pct, opp_turnover_pct
+    from profile
+    union all
+    select season, team_id, team_abbreviation, 'offense', 'factor', 'free_throws',
+           free_throw_rate, free_throw_rate
+    from profile
+    union all
+    select season, team_id, team_abbreviation, 'defense', 'factor', 'free_throws',
+           opp_free_throw_rate, opp_free_throw_rate
+    from profile
+),
+
+all_skills as (
+    select * from play_types
+    union all select * from zones
+    union all select * from factors
+),
+
+directed as (
+    select
+        *,
+        -- The value where higher is better for this team on this side.
+        case
+            when side = 'offense' and skill = 'turnovers' then -efficiency
+            when side = 'defense' and skill = 'turnovers' then efficiency
+            when side = 'defense' then -efficiency
+            else efficiency
+        end as efficiency_good
+    from all_skills
+)
+
+select
+    season, team_id, team_abbreviation, side, skill_group, skill,
+    round(frequency, 2)  as frequency,
+    round(efficiency, 3) as efficiency,
+    case when frequency is null then null else
+        round(100 * (1 - (rank() over (partition by season, side, skill
+                                       order by frequency desc nulls last) - 1)
+            / nullif(count(frequency) over (partition by season, side, skill) - 1, 0)), 1)
+    end as frequency_pctile,
+    case when efficiency_good is null then null else
+        round(100 * (1 - (rank() over (partition by season, side, skill
+                                       order by efficiency_good desc nulls last) - 1)
+            / nullif(count(efficiency_good) over (partition by season, side, skill) - 1, 0)), 1)
+    end as efficiency_pctile,
+    case when efficiency_good is null then null else
+        rank() over (partition by season, side, skill order by efficiency_good desc nulls last)
+    end as efficiency_rank
+from directed

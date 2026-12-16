@@ -891,3 +891,26 @@ models:
         tests: [not_null]
       - name: home_won
         tests: [not_null]
+
+  - name: mart_team_style
+    description: >
+      One row per team, season, side and skill (play types, shot zones and
+      three Four Factors), 2024-25 on, with league percentiles. efficiency_pctile
+      is 100 = best for this team on this side; frequency_pctile is 100 = does
+      it the most. Feeds the Teams page's Scouting tab.
+    columns:
+      - name: side
+        tests:
+          - accepted_values:
+              values: ['offense', 'defense']
+      - name: skill_group
+        tests:
+          - accepted_values:
+              values: ['play_type', 'zone', 'factor']
+
+  - name: mart_player_skill
+    description: >
+      One row per player, season, team and skill, 2024-25 on: volume, efficiency
+      and a percentile among players with a real sample (play types 25+
+      possessions, zones 30+ attempts, factors 300+ minutes). The Scouting
+      tab's personnel check.
