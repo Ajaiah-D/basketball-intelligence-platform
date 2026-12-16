@@ -246,11 +246,11 @@ def flag_sentence(lab: str, team: str, skill: str) -> str:
         }[lab]
     name = SKILL_NAMES.get(skill, skill)
     return {
-        REAL: f"{team} is a likely threat here: {name.lower()} is how they play.",
-        STAR: f"{team} is a likely threat through one player on {name.lower()}.",
-        LATENT: f"{team} doesn't do {name.lower()} often and well as a team, "
+        REAL: f"{team} is a likely threat here: {name} is how they play.",
+        STAR: f"{team} is a likely threat through one player on {name}.",
+        LATENT: f"{team} doesn't do {name} often and well as a team, "
                 "but has the players for it.",
-        TEAM_LEVEL: f"{team} is likely to cause problems on {name.lower()} as a team, "
+        TEAM_LEVEL: f"{team} is likely to cause problems on {name} as a team, "
                     "with no single player standing out.",
-        NONE: f"{team} is unlikely to punish {name.lower()}.",
+        NONE: f"{team} is unlikely to punish {name}.",
     }[lab]

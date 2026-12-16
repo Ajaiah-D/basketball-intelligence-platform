@@ -8,7 +8,11 @@ import pandas as pd
 
 from .core import objects_exist, q
 
-SCOUTING_MARTS = ("main_marts.mart_team_style", "main_marts.mart_player_skill")
+SCOUTING_MARTS = (
+    "main_marts.mart_team_style",
+    "main_marts.mart_player_skill",
+    "main_marts.mart_team_profile",
+)
 
 
 def scouting_available() -> bool:
@@ -41,7 +45,7 @@ def team_pace(season: str, team_id: int) -> tuple[float, int] | None:
         "select pace, pace_rank from main_marts.mart_team_profile where season = ? and team_id = ?",
         (season, team_id),
     )
-    if df.empty or pd.isna(df["pace"].iloc[0]):
+    if df.empty or pd.isna(df["pace"].iloc[0]) or pd.isna(df["pace_rank"].iloc[0]):
         return None
     return float(df["pace"].iloc[0]), int(df["pace_rank"].iloc[0])
 

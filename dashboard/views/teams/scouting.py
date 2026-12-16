@@ -11,6 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from core.constants import SCOUTING_FIRST_SEASON
+from core.fmt import ordinal
 from dashboard.lib import glossary
 from dashboard.lib import scouting as sc
 from dashboard.lib.data import schedule as schedule_data
@@ -37,12 +38,17 @@ def _name(skill: str) -> str:
 
 
 def _identity(
-    season: str, style: pd.DataFrame, skills: pd.DataFrame, rot: pd.DataFrame, team_id: int
+    season: str,
+    style: pd.DataFrame,
+    skills: pd.DataFrame,
+    rot: pd.DataFrame,
+    team_id: int,
+    n_teams: int,
 ) -> None:
     section("Identity", "How this team plays, against the league average.")
     pace = data.team_pace(season, team_id)
     if pace is not None:
-        st.markdown(f"Pace {pace[0]:.1f} possessions per 48 minutes ({pace[1]} of 30, 1 = fastest).")
+        st.markdown(f"Pace {pace[0]:.1f} possessions per 48 minutes ({pace[1]} of {n_teams}, 1 = fastest).")
     off = style[(style["side"] == "offense") & (style["skill_group"].isin(["play_type", "zone"]))]
     league = off.groupby("skill")["frequency"].mean().rename("league")
     mine = off[off["team_id"] == team_id].set_index("skill")
@@ -69,16 +75,20 @@ def _strengths(style: pd.DataFrame, team_id: int) -> None:
         top = sc.strengths(style, team_id, side)
         col.markdown(f"**{title}**")
         for r in top.itertuples():
-            col.markdown(f"- {_name(r.skill)}: {r.efficiency_pctile:.0f}th percentile")
+            col.markdown(f"- {_name(r.skill)}: {ordinal(round(r.efficiency_pctile))} percentile")
 
 
-def _upcoming_threats(season: str, team: str, threat_teams: set[str]) -> list[str]:
+def _upcoming_threats(
+    season: str, team: str, threat_teams: set[str], today: date | None = None
+) -> list[str]:
+    """Unplayed games from today through UPCOMING_DAYS ahead against a threat team."""
     games = schedule_data.team_schedule(season, team)
     if games.empty:
         return []
+    today = today or date.today()
     games = games[~games["is_final"].astype(bool)]
-    today = date.today()
-    soon = games[pd.to_datetime(games["game_date"]).dt.date <= today + timedelta(days=UPCOMING_DAYS)]
+    dates = pd.to_datetime(games["game_date"]).dt.date
+    soon = games[(dates >= today) & (dates <= today + timedelta(days=UPCOMING_DAYS))]
     return [
         f"{pd.to_datetime(g.game_date).strftime('%b %d')} vs {g.opponent}"
         for g in soon.itertuples()
@@ -86,8 +96,20 @@ def _upcoming_threats(season: str, team: str, threat_teams: set[str]) -> list[st
     ]
 
 
+def _title(skill: str, direction: str, our_side: str, pctile: float) -> str:
+    rank = ordinal(round(pctile))
+    if skill == "turnovers" and our_side == "offense":
+        return f"Turnovers: ball security ({rank} percentile)"
+    if direction == "their_offense":
+        return f"{_name(skill)}: defending it ({rank} percentile)"
+    return f"{_name(skill)}: relying on it ({rank} percentile for use)"
+
+
 def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
     section("Beware", glossary.TERMS["Beware"])
+    if not (style["team_id"] == team_id).any():
+        st.markdown("No scouting rows for this team this season.")
+        return
     weak = sc.weaknesses(style, team_id)
     if weak.empty:
         st.markdown("No skill falls in the league's bottom third, and no reliance stands out.")
@@ -97,8 +119,7 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
         w_series = pd.Series(w._asdict())
         p = sc.punishers(style, skills, rot, team_id, w_series)
         shown = p[p["label"] != sc.NONE]
-        where = "defending" if w.direction == "their_offense" else "relying on"
-        title = f"{_name(w.skill)}: {where} it ({w.our_pctile:.0f}th percentile)"
+        title = _title(w.skill, w.direction, w.our_side, w.our_pctile)
         with st.expander(title, expanded=False):
             if shown.empty:
                 st.markdown("No team looks likely to punish this right now.")
@@ -109,10 +130,10 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
                     {
                         "Team": shown["team_abbreviation"],
                         "Label": shown["label"],
-                        "Why": [sc.flag_sentence(r.label, r.team_abbreviation, w.skill)
-                                for r in shown.itertuples()],
                         "Capable rotation players": [", ".join(c) for c in shown["capable"]],
                         "Mismatch": shown["mismatch"],
+                        "Why": [sc.flag_sentence(r.label, r.team_abbreviation, w.skill)
+                                for r in shown.itertuples()],
                     }
                 ),
                 hide_index=True, width="stretch", row_height=ROW_HEIGHT,
@@ -143,7 +164,7 @@ def render_scouting(season: str, standings: pd.DataFrame) -> None:
     rot = sc.rotation(data.player_games(season))
     if sc.is_early_season(data.team_games_played(season, team_id)):
         st.warning("Early season: rankings still move a lot.")
-    _identity(season, style, skills, rot, team_id)
+    _identity(season, style, skills, rot, team_id, len(standings))
     _strengths(style, team_id)
     _beware(season, team, style, skills, rot, team_id)
     st.caption(CAVEAT)

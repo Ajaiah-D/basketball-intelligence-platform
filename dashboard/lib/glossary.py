@@ -382,10 +382,11 @@ TERMS = {
         "finished with the league's best record (a tie counts)."
     ),
     "Beware": (
-        "Where this team ranks in the league's bottom third, and which teams are "
-        "likely able to punish it. A threat needs both: they do the thing often "
-        "and well, and their current rotation has players at the 60th percentile "
-        "or better at it."
+        "Where this team ranks in the league's bottom third on defense or ball "
+        "security, or leans hardest on offense, and which teams are likely able "
+        "to punish it. A threat needs both: they do the thing often and well, "
+        "and their current rotation has players at the 60th percentile or "
+        "better at it."
     ),
     "Real threat": (
         "The team does this often and well, and two or more rotation players "

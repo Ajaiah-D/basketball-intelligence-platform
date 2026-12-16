@@ -287,3 +287,8 @@ def test_every_flag_sentence_avoids_will_and_latent_avoids_rarely(skill):
     if skill == "turnovers":
         assert "force" in sc.flag_sentence(sc.REAL, "BBB", skill)
         assert "force" in sc.flag_sentence(sc.NONE, "BBB", skill)
+
+
+def test_flag_sentence_keeps_skill_name_casing():
+    for lab in (sc.REAL, sc.STAR, sc.LATENT, sc.TEAM_LEVEL, sc.NONE):
+        assert "P&R roll man" in sc.flag_sentence(lab, "BBB", "prrollman"), lab
