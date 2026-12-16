@@ -138,3 +138,152 @@ def test_early_season_and_wording():
     text = sc.flag_sentence(sc.REAL, "BBB", "transition")
     assert "likely" in text.lower()
     assert " will " not in f" {text.lower()} "
+
+
+# ---- fix pass: mismatch direction, trade-ins, turnover wording, empties ----
+
+WEAKNESS_COLS = ["direction", "skill_group", "skill", "our_side", "their_side",
+                 "our_pctile", "our_value", "exposure"]
+PUNISHER_COLS = ["team_id", "team_abbreviation", "label", "mismatch",
+                 "their_freq_pctile", "their_eff_pctile", "capable"]
+ROTATION_COLS = ["team_id", "player_id", "player_name", "mpg_last10"]
+STYLE_COLS = ["team_id", "team_abbreviation", "side", "skill_group", "skill", "frequency",
+              "efficiency", "frequency_pctile", "efficiency_pctile", "efficiency_rank"]
+
+
+def _style_row(team_id, abbr, side, skill, eff_pctile, freq_pctile=50.0, group="play_type"):
+    return dict(team_id=team_id, team_abbreviation=abbr, side=side, skill_group=group,
+                skill=skill, frequency=10.0, efficiency=1.0, frequency_pctile=freq_pctile,
+                efficiency_pctile=eff_pctile, efficiency_rank=1)
+
+
+def _game(game_no, player_id, name, team_id, minutes):
+    return dict(game_id=f"t{team_id}g{game_no}",
+                game_date=pd.Timestamp("2026-11-01") + pd.Timedelta(days=game_no),
+                player_id=player_id, player_name=name, team_id=team_id, minutes_played=minutes)
+
+
+def test_offensive_turnovers_mismatch_is_bigger_for_the_worse_ball_security():
+    style = pd.DataFrame([
+        _style_row(1, "AAA", "offense", "turnovers", 5.0, group="factor"),
+        _style_row(4, "DDD", "offense", "turnovers", 30.0, group="factor"),
+        _style_row(2, "BBB", "defense", "turnovers", 80.0, group="factor"),
+    ])
+    skills = _skills_rows().iloc[0:0]
+    mismatches = {}
+    for tid in (1, 4):
+        w = sc.weaknesses(style, team_id=tid)
+        weak = w[w.skill == "turnovers"].iloc[0]
+        p = sc.punishers(style, skills, _rot(), team_id=tid, weakness=weak)
+        mismatches[tid] = p[p.team_abbreviation == "BBB"].iloc[0].mismatch
+    assert mismatches[1] == 75.0   # 80 + (100 - 5) - 100
+    assert mismatches[4] == 50.0   # 80 + (100 - 30) - 100
+    assert mismatches[1] > mismatches[4]
+
+
+def test_weaknesses_drop_defense_turnovers_keep_offense_turnovers_and_sort_by_exposure():
+    style = pd.DataFrame([
+        _style_row(1, "AAA", "defense", "transition", 10.0),                  # exposure 90
+        _style_row(1, "AAA", "defense", "turnovers", 10.0, group="factor"),   # dropped
+        _style_row(1, "AAA", "offense", "turnovers", 20.0, group="factor"),   # exposure 80
+        _style_row(1, "AAA", "offense", "isolation", 50.0, freq_pctile=70.0),  # exposure 70
+        _style_row(1, "AAA", "offense", "postup", 50.0, freq_pctile=50.0),    # not a reliance
+    ])
+    w = sc.weaknesses(style, team_id=1)
+    assert not ((w.skill == "turnovers") & (w.direction == "their_offense")).any()
+    assert list(w.skill) == ["transition", "turnovers", "isolation"]
+    assert list(w.exposure) == [90.0, 80.0, 70.0]
+    assert w.iloc[1].direction == "their_defense"
+    # The threshold is inclusive at 35 and excludes above it.
+    edge = pd.DataFrame([
+        _style_row(1, "AAA", "offense", "turnovers", 35.0, group="factor"),
+    ])
+    assert len(sc.weaknesses(edge, team_id=1)) == 1
+    edge["efficiency_pctile"] = 36.0
+    assert sc.weaknesses(edge, team_id=1).empty
+
+
+def test_rotation_includes_a_player_traded_in_for_the_last_games_of_the_window():
+    rows = []
+    for g in range(10):
+        rows.append(_game(g, 1, "Old Hand", 1, 25.0))
+        rows.append(_game(g, 2, "Team Two Guy", 2, 25.0))
+    for g in range(7):
+        rows.append(_game(g, 9, "Traded", 1, 30.0))     # team 1 for the first 7
+    for g in range(7, 10):
+        rows.append(_game(g, 9, "Traded", 2, 30.0))     # team 2 for the last 3
+    rot = sc.rotation(pd.DataFrame(rows))
+    assert 9 in set(rot[rot.team_id == 2].player_id)
+    assert 9 not in set(rot[rot.team_id == 1].player_id)
+    mpg = rot[(rot.team_id == 2) & (rot.player_id == 9)].iloc[0].mpg_last10
+    assert mpg == 30.0   # divided by the 3 games since arriving, not 10
+
+
+def test_rotation_divides_by_games_played_when_a_team_has_fewer_than_ten():
+    rows = []
+    for g in range(4):
+        rows.append(_game(g, 1, "Steady", 1, 20.0))
+    for g in range(2):
+        rows.append(_game(g, 2, "Part Time", 1, 28.0))   # 56 min over 4 games = 14
+    rot = sc.rotation(pd.DataFrame(rows))
+    assert list(rot.player_id) == [1]
+    assert rot.iloc[0].mpg_last10 == 20.0
+
+
+def test_rotation_lists_a_player_once_even_when_his_name_is_spelled_differently():
+    rows = []
+    for g in range(10):
+        name = "J. Smith" if g < 5 else "Jaylen Smith"
+        rows.append(_game(g, 5, name, 1, 20.0))
+    rot = sc.rotation(pd.DataFrame(rows))
+    assert len(rot) == 1
+    assert rot.iloc[0].player_name == "Jaylen Smith"
+
+
+def test_punishers_produce_star_dependent_and_latent():
+    style = _style_rows()
+    skills = pd.DataFrame([
+        dict(player_id=21, player_name="B One", team_id=2, skill="transition",
+             skill_group="play_type", volume_team=80, volume=80, efficiency=1.3,
+             efficiency_pctile=90.0, sample_ok=True),
+        dict(player_id=22, player_name="B Two", team_id=2, skill="transition",
+             skill_group="play_type", volume_team=60, volume=60, efficiency=1.0,
+             efficiency_pctile=50.0, sample_ok=True),       # not capable
+        dict(player_id=31, player_name="C One", team_id=3, skill="transition",
+             skill_group="play_type", volume_team=50, volume=50, efficiency=1.2,
+             efficiency_pctile=75.0, sample_ok=True),
+        dict(player_id=32, player_name="C Two", team_id=3, skill="transition",
+             skill_group="play_type", volume_team=40, volume=40, efficiency=1.25,
+             efficiency_pctile=80.0, sample_ok=True),
+    ])
+    rot = pd.DataFrame({"team_id": [2, 2, 3, 3], "player_id": [21, 22, 31, 32],
+                        "player_name": ["B One", "B Two", "C One", "C Two"],
+                        "mpg_last10": [30.0, 25.0, 28.0, 20.0]})
+    weak = sc.weaknesses(style, team_id=1)
+    weak = weak[weak.skill == "transition"].iloc[0]
+    p = sc.punishers(style, skills, rot, team_id=1, weakness=weak).set_index("team_abbreviation")
+    assert p.loc["BBB", "label"] == sc.STAR      # team check passes, 1 capable
+    assert p.loc["CCC", "label"] == sc.LATENT    # team check fails, 2 capable
+
+
+def test_empty_frames_return_the_documented_columns_without_error():
+    assert list(sc.rotation(pd.DataFrame(columns=[
+        "game_id", "game_date", "player_id", "player_name", "team_id", "minutes_played"
+    ])).columns) == ROTATION_COLS
+    w = sc.weaknesses(pd.DataFrame(columns=STYLE_COLS), team_id=1)
+    assert w.empty and list(w.columns) == WEAKNESS_COLS
+    style = pd.DataFrame([_style_row(1, "AAA", "defense", "transition", 10.0)])
+    weak = sc.weaknesses(style, team_id=1).iloc[0]
+    p = sc.punishers(style, _skills_rows(), _rot(), team_id=1, weakness=weak)
+    assert p.empty and list(p.columns) == PUNISHER_COLS
+
+
+@pytest.mark.parametrize("skill", ["transition", "turnovers"])
+def test_every_flag_sentence_avoids_will_and_latent_avoids_rarely(skill):
+    for lab in (sc.REAL, sc.STAR, sc.LATENT, sc.TEAM_LEVEL, sc.NONE):
+        text = sc.flag_sentence(lab, "BBB", skill)
+        assert " will " not in f" {text.lower()} ", text
+    assert "rarely" not in sc.flag_sentence(sc.LATENT, "BBB", skill).lower()
+    if skill == "turnovers":
+        assert "force" in sc.flag_sentence(sc.REAL, "BBB", skill)
+        assert "force" in sc.flag_sentence(sc.NONE, "BBB", skill)

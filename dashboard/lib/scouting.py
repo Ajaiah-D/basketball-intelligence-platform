@@ -7,16 +7,18 @@ The idea: every weakness has a strength that exploits it, and a threat needs
 both. Two directions:
   their_offense  our defense allows a lot on a skill, and they do it often and well
   their_defense  we lean on a skill on offense, and their defense takes it away
-                 (or we turn it over and they force turnovers)
+                 (or we turn it over and they force turnovers; not forcing
+                 turnovers is a missed chance, not a weakness to punish)
 
 A threat passes two checks. The team check: they do it often and well. The
 personnel check: their current rotation has players capable at it. Labels:
   Real threat        team check passes, 2+ capable rotation players
-  Star-dependent     team check passes, 0-1 capable
+  Star-dependent     team check passes, exactly 1 capable
   Latent             team check fails, 2+ capable
   No threat          otherwise
-  Team-level threat  team check passes where no player data exists (the
-                     their_defense direction for play types and zones)
+  Team-level threat  team check passes with 0 capable players, or where no
+                     player data exists (the their_defense direction for play
+                     types and zones)
 
 Every threshold below is a starting value the backtest will tune.
 """
@@ -84,47 +86,71 @@ def label(team_pass: bool, n_capable: int | None) -> str:
 
 def rotation(games: pd.DataFrame) -> pd.DataFrame:
     """Each team's rotation now: players averaging ROTATION_MPG+ minutes over
-    the team's last ROTATION_GAMES games (a game he missed counts as 0), whose
-    latest game was for that team (so a traded player counts for his new team
-    only)."""
+    the team's last ROTATION_GAMES games, whose latest game was for that team
+    (so a traded player counts for his new team only).
+
+    A game he missed while on the team counts as 0, but games before he first
+    played for the team this season do not: a player who arrived 3 games ago
+    is averaged over those 3 (minimum 1), so a recent trade-in isn't diluted.
+    Players are keyed by player_id; the name is his latest spelling."""
+    cols = ["team_id", "player_id", "player_name", "mpg_last10"]
     if games.empty:
-        return pd.DataFrame(columns=["team_id", "player_id", "player_name", "mpg_last10"])
+        return pd.DataFrame(columns=cols)
     team_games = games[["team_id", "game_id", "game_date"]].drop_duplicates()
-    team_games = team_games.sort_values("game_date").groupby("team_id").tail(ROTATION_GAMES)
+    team_games = team_games.sort_values("game_date", kind="mergesort").groupby("team_id").tail(ROTATION_GAMES)
+    first = (games.groupby(["team_id", "player_id"])["game_date"].min()
+             .rename("first_date").reset_index())
+    # One row per (team, player, window game on or after his first game).
+    window = team_games.merge(first, on="team_id")
+    window = window[window["game_date"] >= window["first_date"]]
+    n_games = window.groupby(["team_id", "player_id"]).size().rename("n_games").reset_index()
     recent = games.merge(team_games[["team_id", "game_id"]], on=["team_id", "game_id"])
-    n_games = team_games.groupby("team_id").size().rename("n_games")
-    mins = recent.groupby(["team_id", "player_id", "player_name"])["minutes_played"].sum()
-    out = mins.reset_index().merge(n_games, on="team_id")
-    out["mpg_last10"] = out["minutes_played"] / out["n_games"]
-    latest = games.sort_values("game_date").groupby("player_id").tail(1)[["player_id", "team_id"]]
+    mins = (recent.groupby(["team_id", "player_id"])["minutes_played"].sum()
+            .rename("minutes").reset_index())
+    out = mins.merge(n_games, on=["team_id", "player_id"], how="left")
+    out["n_games"] = out["n_games"].fillna(1).clip(lower=1)
+    out["mpg_last10"] = out["minutes"] / out["n_games"]
+    ordered = games.sort_values("game_date", kind="mergesort")
+    latest = ordered.groupby("player_id").tail(1)[["player_id", "team_id", "player_name"]]
     out = out.merge(latest, on=["player_id", "team_id"])
     out = out[out["mpg_last10"] >= ROTATION_MPG]
-    return out[["team_id", "player_id", "player_name", "mpg_last10"]].reset_index(drop=True)
+    return out[cols].reset_index(drop=True)
 
 
 def weaknesses(style: pd.DataFrame, team_id: int) -> pd.DataFrame:
-    """The team's weaknesses in both directions:
-    their_offense: a defensive skill at or below WEAKNESS_MAX;
+    """The team's weaknesses in both directions, most exposed first:
+    their_offense: a defensive skill at or below WEAKNESS_MAX (defensive
+    turnovers are skipped: not forcing turnovers is a missed chance, not a
+    weakness an opponent punishes);
     their_defense: an offensive play type or zone at or above RELIANCE_MIN
-    frequency, and offensive turnovers at or below WEAKNESS_MAX."""
+    frequency, and offensive turnovers at or below WEAKNESS_MAX.
+
+    exposure (0-100, higher = more exposed) is 100 - our percentile for the
+    efficiency weaknesses and our frequency percentile for reliances."""
     team = style[style["team_id"] == team_id]
     out = []
     for r in team.itertuples():
-        if r.side == "defense" and r.efficiency_pctile <= WEAKNESS_MAX:
+        if r.side == "defense" and r.skill != "turnovers" and r.efficiency_pctile <= WEAKNESS_MAX:
             out.append(dict(direction="their_offense", skill_group=r.skill_group, skill=r.skill,
                             our_side="defense", their_side="offense",
-                            our_pctile=r.efficiency_pctile, our_value=r.efficiency))
+                            our_pctile=r.efficiency_pctile, our_value=r.efficiency,
+                            exposure=100 - r.efficiency_pctile))
         elif r.side == "offense" and r.skill_group in ("play_type", "zone") \
                 and r.frequency_pctile >= RELIANCE_MIN:
             out.append(dict(direction="their_defense", skill_group=r.skill_group, skill=r.skill,
                             our_side="offense", their_side="defense",
-                            our_pctile=r.frequency_pctile, our_value=r.frequency))
+                            our_pctile=r.frequency_pctile, our_value=r.frequency,
+                            exposure=r.frequency_pctile))
         elif r.side == "offense" and r.skill == "turnovers" and r.efficiency_pctile <= WEAKNESS_MAX:
             out.append(dict(direction="their_defense", skill_group=r.skill_group, skill=r.skill,
                             our_side="offense", their_side="defense",
-                            our_pctile=r.efficiency_pctile, our_value=r.efficiency))
-    cols = ["direction", "skill_group", "skill", "our_side", "their_side", "our_pctile", "our_value"]
-    return pd.DataFrame(out, columns=cols).sort_values("our_pctile").reset_index(drop=True)
+                            our_pctile=r.efficiency_pctile, our_value=r.efficiency,
+                            exposure=100 - r.efficiency_pctile))
+    cols = ["direction", "skill_group", "skill", "our_side", "their_side",
+            "our_pctile", "our_value", "exposure"]
+    return (pd.DataFrame(out, columns=cols)
+            .sort_values("exposure", ascending=False, kind="mergesort")
+            .reset_index(drop=True))
 
 
 def _team_pass(direction: str, freq: float, eff: float) -> bool:
@@ -141,7 +167,10 @@ def punishers(
     weakness: pd.Series,
 ) -> pd.DataFrame:
     """Every other team, labelled for one weakness, most dangerous first.
-    mismatch = their percentile at the skill minus ours at it."""
+    mismatch = their percentile at the skill plus how exposed we are, minus
+    100: for a defensive weakness that is their percentile minus ours; for a
+    reliance or turnovers it is their defense's percentile minus how
+    protected we are."""
     them = style[
         (style["team_id"] != team_id)
         & (style["side"] == weakness["their_side"])
@@ -150,7 +179,7 @@ def punishers(
     has_personnel = weakness["skill"] in PERSONNEL_SKILLS[weakness["direction"]]
     capable_pool = skills[
         (skills["skill"] == weakness["skill"])
-        & skills["sample_ok"].astype(bool)
+        & skills["sample_ok"].fillna(False).astype(bool)
         & (skills["efficiency_pctile"] >= CAPABLE_MIN)
     ]
     rows = []
@@ -167,9 +196,7 @@ def punishers(
             names = []
             lab = label(team_pass, None)
         rows.append(dict(team_id=r.team_id, team_abbreviation=r.team_abbreviation, label=lab,
-                         mismatch=round(r.efficiency_pctile - weakness["our_pctile"], 1)
-                         if weakness["direction"] == "their_offense"
-                         else round(r.efficiency_pctile - (100 - weakness["our_pctile"]), 1),
+                         mismatch=round(r.efficiency_pctile + weakness["exposure"] - 100, 1),
                          their_freq_pctile=r.frequency_pctile,
                          their_eff_pctile=r.efficiency_pctile, capable=names))
     order = {REAL: 0, STAR: 1, TEAM_LEVEL: 2, LATENT: 3, NONE: 4}
@@ -208,11 +235,21 @@ def is_early_season(team_games: int) -> bool:
 
 def flag_sentence(lab: str, team: str, skill: str) -> str:
     """One likelihood sentence per label. Never 'will'."""
+    if skill == "turnovers":
+        return {
+            REAL: f"{team} is likely to pressure the ball and force turnovers, across the rotation.",
+            STAR: f"{team} is likely to force turnovers, mostly through one player.",
+            TEAM_LEVEL: f"{team} is likely to force turnovers as a team, "
+                        "with no single player standing out.",
+            LATENT: f"{team} doesn't force many turnovers as a team, but has players who can.",
+            NONE: f"{team} is unlikely to force many turnovers.",
+        }[lab]
     name = SKILL_NAMES.get(skill, skill)
     return {
         REAL: f"{team} is a likely threat here: {name.lower()} is how they play.",
         STAR: f"{team} is a likely threat through one player on {name.lower()}.",
-        LATENT: f"{team} rarely uses {name.lower()}, but has the players to switch to it.",
+        LATENT: f"{team} doesn't do {name.lower()} often and well as a team, "
+                "but has the players for it.",
         TEAM_LEVEL: f"{team} is likely to cause problems on {name.lower()} as a team, "
                     "with no single player standing out.",
         NONE: f"{team} is unlikely to punish {name.lower()}.",
