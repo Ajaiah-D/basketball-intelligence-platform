@@ -6,6 +6,7 @@ module only lays it out."""
 from __future__ import annotations
 
 from datetime import date, timedelta
+from typing import Any
 
 import pandas as pd
 import streamlit as st
@@ -48,7 +49,9 @@ def _identity(
     section("Identity", "How this team plays, against the league average.")
     pace = data.team_pace(season, team_id)
     if pace is not None:
-        st.markdown(f"Pace {pace[0]:.1f} possessions per 48 minutes ({pace[1]} of {n_teams}, 1 = fastest).")
+        st.markdown(
+            f"Pace {pace[0]:.1f} possessions per 48 minutes ({pace[1]} of {n_teams}, 1 = fastest)."
+        )
     off = style[(style["side"] == "offense") & (style["skill_group"].isin(["play_type", "zone"]))]
     league = off.groupby("skill")["frequency"].mean().rename("league")
     mine = off[off["team_id"] == team_id].set_index("skill")
@@ -56,24 +59,38 @@ def _identity(
     table = pd.DataFrame(
         {
             "What": [_name(s) for s in mine.index],
-            "Group": ["Play type" if g == "play_type" else "Shot zone" for g in mine["skill_group"]],
+            "Group": [
+                "Play type" if g == "play_type" else "Shot zone" for g in mine["skill_group"]
+            ],
             "Share %": mine["frequency"].round(1).values,
             "League %": league.reindex(mine.index).round(1).values,
             "Rank by use": mine["frequency_pctile"].values,
             "Who carries it": [", ".join(who.get(s, [])) for s in mine.index],
         }
     ).sort_values("Share %", ascending=False)
-    st.dataframe(table, hide_index=True, width="stretch", row_height=ROW_HEIGHT,
-                 column_config={"Rank by use": st.column_config.NumberColumn(
-                     "Use percentile", help="100 = uses it the most in the league", format="%.0f")})
+    st.dataframe(
+        table,
+        hide_index=True,
+        width="stretch",
+        row_height=ROW_HEIGHT,
+        column_config={
+            "Rank by use": st.column_config.NumberColumn(
+                "Use percentile", help="100 = uses it the most in the league", format="%.0f"
+            )
+        },
+    )
 
 
 def _strengths(style: pd.DataFrame, team_id: int) -> None:
     section("Strengths", "The team's best skills by league percentile.")
     cols = st.columns(2)
-    for col, side, title in ((cols[0], "offense", "On offense"), (cols[1], "defense", "On defense")):
+    for col, side, title in (
+        (cols[0], "offense", "On offense"),
+        (cols[1], "defense", "On defense"),
+    ):
         top = sc.strengths(style, team_id, side)
         col.markdown(f"**{title}**")
+        r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
         for r in top.itertuples():
             col.markdown(f"- {_name(r.skill)}: {ordinal(round(r.efficiency_pctile))} percentile")
 
@@ -89,11 +106,12 @@ def _upcoming_threats(
     games = games[~games["is_final"].astype(bool)]
     dates = pd.to_datetime(games["game_date"]).dt.date
     soon = games[(dates >= today) & (dates <= today + timedelta(days=UPCOMING_DAYS))]
-    return [
-        f"{pd.to_datetime(g.game_date).strftime('%b %d')} vs {g.opponent}"
-        for g in soon.itertuples()
-        if g.opponent in threat_teams
-    ]
+    flagged: list[str] = []
+    g: Any  # itertuples() rows: pandas-stubs types each field as any scalar
+    for g in soon.itertuples():
+        if g.opponent in threat_teams:
+            flagged.append(f"{pd.to_datetime(g.game_date).strftime('%b %d')} vs {g.opponent}")
+    return flagged
 
 
 def _title(skill: str, direction: str, our_side: str, pctile: float) -> str:
@@ -115,6 +133,7 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
         st.markdown("No skill falls in the league's bottom third, and no reliance stands out.")
         return
     real_teams: set[str] = set()
+    w: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for w in weak.itertuples():
         w_series = pd.Series(w._asdict())
         p = sc.punishers(style, skills, rot, team_id, w_series)
@@ -132,14 +151,21 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
                         "Label": shown["label"],
                         "Capable rotation players": [", ".join(c) for c in shown["capable"]],
                         "Mismatch": shown["mismatch"],
-                        "Why": [sc.flag_sentence(r.label, r.team_abbreviation, w.skill)
-                                for r in shown.itertuples()],
+                        "Why": [
+                            sc.flag_sentence(str(r.label), str(r.team_abbreviation), str(w.skill))
+                            for r in shown.itertuples()
+                        ],
                     }
                 ),
-                hide_index=True, width="stretch", row_height=ROW_HEIGHT,
-                column_config={"Mismatch": st.column_config.NumberColumn(
-                    help="Their percentile at it minus yours. Bigger is a bigger gap.",
-                    format="%.0f")},
+                hide_index=True,
+                width="stretch",
+                row_height=ROW_HEIGHT,
+                column_config={
+                    "Mismatch": st.column_config.NumberColumn(
+                        help="Their percentile at it minus yours. Bigger is a bigger gap.",
+                        format="%.0f",
+                    )
+                },
             )
     flagged = _upcoming_threats(season, team, real_teams)
     if flagged:

@@ -614,9 +614,7 @@ def fetch_team_shot_locations(season: str) -> pd.DataFrame:
         )
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = [
-                "_".join(
-                    p for p in (flat_zone(str(zone)), str(stat).removeprefix("OPP_")) if p
-                )
+                "_".join(p for p in (flat_zone(str(zone)), str(stat).removeprefix("OPP_")) if p)
                 for zone, stat in df.columns
             ]
         df["SIDE"] = side

@@ -96,7 +96,9 @@ def test_fetch_team_shot_locations_flattens_both_measures_to_the_same_columns(mo
     for kw in asked:
         assert kw["distance_range"] == "By Zone"
         assert kw["per_mode_detailed"] == "Totals"
-    assert {"TEAM_ID", "RESTRICTED_AREA_FGA", "RESTRICTED_AREA_FGM", "MID_RANGE_FGA"} <= set(df.columns)
+    assert {"TEAM_ID", "RESTRICTED_AREA_FGA", "RESTRICTED_AREA_FGM", "MID_RANGE_FGA"} <= set(
+        df.columns
+    )
     assert not any(c.startswith("RESTRICTED_AREA_OPP") for c in df.columns)
     assert list(df["SIDE"]) == ["offense", "defense"]
     assert set(df["season"]) == {"2025-26"}

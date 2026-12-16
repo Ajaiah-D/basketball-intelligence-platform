@@ -12,8 +12,8 @@ from streamlit.testing.v1 import AppTest
 from core.fmt import ordinal
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule as schedule_data
-from dashboard.views.teams.scouting import _upcoming_threats
 from dashboard.views.teams.common import TEAMS_TAB_KEY
+from dashboard.views.teams.scouting import _upcoming_threats
 
 SCRIPT = """
 from dashboard.views import teams
@@ -87,8 +87,11 @@ def test_scouting_tab_expander_titles_use_ordinals(con):
         m = re.search(r"\((\d+)(st|nd|rd|th) percentile", e.label)
         assert m, e.label
         assert ordinal(int(m.group(1))) == m.group(1) + m.group(2), e.label
-        assert ("relying on it" in e.label or "defending it" in e.label
-                or e.label.startswith("Turnovers: ball security")), e.label
+        assert (
+            "relying on it" in e.label
+            or "defending it" in e.label
+            or e.label.startswith("Turnovers: ball security")
+        ), e.label
 
 
 def test_early_season_banner_appears_for_a_young_season(con):
@@ -113,14 +116,16 @@ def _games(rows):
 def test_upcoming_threats_only_counts_unplayed_games_in_the_window(monkeypatch):
     today = date(2026, 1, 10)
     iso = lambda d: d.isoformat()  # noqa: E731
-    games = _games([
-        (iso(today - timedelta(days=2)), "THR", False),   # past, never marked final
-        (iso(today + timedelta(days=3)), "THR", False),   # in the window
-        (iso(today + timedelta(days=20)), "THR", False),  # too far out
-        (iso(today + timedelta(days=4)), "THR", True),    # final
-        (iso(today + timedelta(days=5)), "OTH", False),   # not a threat
-        (iso(today), "THR", False),                       # today counts
-    ])
+    games = _games(
+        [
+            (iso(today - timedelta(days=2)), "THR", False),  # past, never marked final
+            (iso(today + timedelta(days=3)), "THR", False),  # in the window
+            (iso(today + timedelta(days=20)), "THR", False),  # too far out
+            (iso(today + timedelta(days=4)), "THR", True),  # final
+            (iso(today + timedelta(days=5)), "OTH", False),  # not a threat
+            (iso(today), "THR", False),  # today counts
+        ]
+    )
     monkeypatch.setattr(schedule_data, "team_schedule", lambda season, team: games)
     out = _upcoming_threats("2025-26", "AAA", {"THR"}, today=today)
     assert sorted(out) == ["Jan 10 vs THR", "Jan 13 vs THR"]

@@ -25,12 +25,14 @@ Every threshold below is a starting value the backtest will tune.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 
-WEAKNESS_MAX = 35.0         # defensive efficiency percentile at or below: a weakness
-RELIANCE_MIN = 65.0         # offensive frequency percentile at or above: a reliance
-TEAM_FREQ_MIN = 60.0        # team check: they do it often
-TEAM_EFF_MIN = 50.0         # team check: and at least league-average well
+WEAKNESS_MAX = 35.0  # defensive efficiency percentile at or below: a weakness
+RELIANCE_MIN = 65.0  # offensive frequency percentile at or above: a reliance
+TEAM_FREQ_MIN = 60.0  # team check: they do it often
+TEAM_EFF_MIN = 50.0  # team check: and at least league-average well
 DEFENSE_STRENGTH_MIN = 65.0  # their defense takes a skill away
 ROTATION_MPG = 15.0
 ROTATION_GAMES = 10
@@ -97,16 +99,28 @@ def rotation(games: pd.DataFrame) -> pd.DataFrame:
     if games.empty:
         return pd.DataFrame(columns=cols)
     team_games = games[["team_id", "game_id", "game_date"]].drop_duplicates()
-    team_games = team_games.sort_values("game_date", kind="mergesort").groupby("team_id").tail(ROTATION_GAMES)
-    first = (games.groupby(["team_id", "player_id"])["game_date"].min()
-             .rename("first_date").reset_index())
+    team_games = (
+        team_games.sort_values("game_date", kind="mergesort")
+        .groupby("team_id")
+        .tail(ROTATION_GAMES)
+    )
+    first = (
+        games.groupby(["team_id", "player_id"])["game_date"]
+        .min()
+        .rename("first_date")
+        .reset_index()
+    )
     # One row per (team, player, window game on or after his first game).
     window = team_games.merge(first, on="team_id")
     window = window[window["game_date"] >= window["first_date"]]
     n_games = window.groupby(["team_id", "player_id"]).size().rename("n_games").reset_index()
     recent = games.merge(team_games[["team_id", "game_id"]], on=["team_id", "game_id"])
-    mins = (recent.groupby(["team_id", "player_id"])["minutes_played"].sum()
-            .rename("minutes").reset_index())
+    mins = (
+        recent.groupby(["team_id", "player_id"])["minutes_played"]
+        .sum()
+        .rename("minutes")
+        .reset_index()
+    )
     out = mins.merge(n_games, on=["team_id", "player_id"], how="left")
     out["n_games"] = out["n_games"].fillna(1).clip(lower=1)
     out["mpg_last10"] = out["minutes"] / out["n_games"]
@@ -129,28 +143,66 @@ def weaknesses(style: pd.DataFrame, team_id: int) -> pd.DataFrame:
     efficiency weaknesses and our frequency percentile for reliances."""
     team = style[style["team_id"] == team_id]
     out = []
+    r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for r in team.itertuples():
         if r.side == "defense" and r.skill != "turnovers" and r.efficiency_pctile <= WEAKNESS_MAX:
-            out.append(dict(direction="their_offense", skill_group=r.skill_group, skill=r.skill,
-                            our_side="defense", their_side="offense",
-                            our_pctile=r.efficiency_pctile, our_value=r.efficiency,
-                            exposure=100 - r.efficiency_pctile))
-        elif r.side == "offense" and r.skill_group in ("play_type", "zone") \
-                and r.frequency_pctile >= RELIANCE_MIN:
-            out.append(dict(direction="their_defense", skill_group=r.skill_group, skill=r.skill,
-                            our_side="offense", their_side="defense",
-                            our_pctile=r.frequency_pctile, our_value=r.frequency,
-                            exposure=r.frequency_pctile))
+            out.append(
+                {
+                    "direction": "their_offense",
+                    "skill_group": r.skill_group,
+                    "skill": r.skill,
+                    "our_side": "defense",
+                    "their_side": "offense",
+                    "our_pctile": r.efficiency_pctile,
+                    "our_value": r.efficiency,
+                    "exposure": 100 - r.efficiency_pctile,
+                }
+            )
+        elif (
+            r.side == "offense"
+            and r.skill_group in ("play_type", "zone")
+            and r.frequency_pctile >= RELIANCE_MIN
+        ):
+            out.append(
+                {
+                    "direction": "their_defense",
+                    "skill_group": r.skill_group,
+                    "skill": r.skill,
+                    "our_side": "offense",
+                    "their_side": "defense",
+                    "our_pctile": r.frequency_pctile,
+                    "our_value": r.frequency,
+                    "exposure": r.frequency_pctile,
+                }
+            )
         elif r.side == "offense" and r.skill == "turnovers" and r.efficiency_pctile <= WEAKNESS_MAX:
-            out.append(dict(direction="their_defense", skill_group=r.skill_group, skill=r.skill,
-                            our_side="offense", their_side="defense",
-                            our_pctile=r.efficiency_pctile, our_value=r.efficiency,
-                            exposure=100 - r.efficiency_pctile))
-    cols = ["direction", "skill_group", "skill", "our_side", "their_side",
-            "our_pctile", "our_value", "exposure"]
-    return (pd.DataFrame(out, columns=cols)
-            .sort_values("exposure", ascending=False, kind="mergesort")
-            .reset_index(drop=True))
+            out.append(
+                {
+                    "direction": "their_defense",
+                    "skill_group": r.skill_group,
+                    "skill": r.skill,
+                    "our_side": "offense",
+                    "their_side": "defense",
+                    "our_pctile": r.efficiency_pctile,
+                    "our_value": r.efficiency,
+                    "exposure": 100 - r.efficiency_pctile,
+                }
+            )
+    cols = [
+        "direction",
+        "skill_group",
+        "skill",
+        "our_side",
+        "their_side",
+        "our_pctile",
+        "our_value",
+        "exposure",
+    ]
+    return (
+        pd.DataFrame(out, columns=cols)
+        .sort_values("exposure", ascending=False, kind="mergesort")
+        .reset_index(drop=True)
+    )
 
 
 def _team_pass(direction: str, freq: float, eff: float) -> bool:
@@ -183,28 +235,50 @@ def punishers(
         & (skills["efficiency_pctile"] >= CAPABLE_MIN)
     ]
     rows = []
+    r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for r in them.itertuples():
         team_pass = _team_pass(weakness["direction"], r.frequency_pctile, r.efficiency_pctile)
         if has_personnel:
             rot_ids = set(rot.loc[rot["team_id"] == r.team_id, "player_id"])
-            cap = capable_pool[(capable_pool["team_id"] == r.team_id)
-                               & capable_pool["player_id"].isin(rot_ids)]
+            cap = capable_pool[
+                (capable_pool["team_id"] == r.team_id) & capable_pool["player_id"].isin(rot_ids)
+            ]
             cap = cap.sort_values("efficiency_pctile", ascending=False)
             names = cap["player_name"].drop_duplicates().tolist()
             lab = label(team_pass, len(names))
         else:
             names = []
             lab = label(team_pass, None)
-        rows.append(dict(team_id=r.team_id, team_abbreviation=r.team_abbreviation, label=lab,
-                         mismatch=round(r.efficiency_pctile + weakness["exposure"] - 100, 1),
-                         their_freq_pctile=r.frequency_pctile,
-                         their_eff_pctile=r.efficiency_pctile, capable=names))
+        rows.append(
+            {
+                "team_id": r.team_id,
+                "team_abbreviation": r.team_abbreviation,
+                "label": lab,
+                "mismatch": round(r.efficiency_pctile + weakness["exposure"] - 100, 1),
+                "their_freq_pctile": r.frequency_pctile,
+                "their_eff_pctile": r.efficiency_pctile,
+                "capable": names,
+            }
+        )
     order = {REAL: 0, STAR: 1, TEAM_LEVEL: 2, LATENT: 3, NONE: 4}
-    out = pd.DataFrame(rows, columns=["team_id", "team_abbreviation", "label", "mismatch",
-                                      "their_freq_pctile", "their_eff_pctile", "capable"])
+    out = pd.DataFrame(
+        rows,
+        columns=[
+            "team_id",
+            "team_abbreviation",
+            "label",
+            "mismatch",
+            "their_freq_pctile",
+            "their_eff_pctile",
+            "capable",
+        ],
+    )
     out["_o"] = out["label"].map(order)
-    return out.sort_values(["_o", "mismatch"], ascending=[True, False]).drop(columns="_o") \
-              .reset_index(drop=True)
+    return (
+        out.sort_values(["_o", "mismatch"], ascending=[True, False])
+        .drop(columns="_o")
+        .reset_index(drop=True)
+    )
 
 
 def strengths(style: pd.DataFrame, team_id: int, side: str, n: int = 5) -> pd.DataFrame:
@@ -217,15 +291,22 @@ def strengths(style: pd.DataFrame, team_id: int, side: str, n: int = 5) -> pd.Da
     return team.sort_values("efficiency_pctile", ascending=False).head(n).reset_index(drop=True)
 
 
-def carriers(skills: pd.DataFrame, rot: pd.DataFrame, team_id: int, n: int = 2) -> dict[str, list[str]]:
+def carriers(
+    skills: pd.DataFrame, rot: pd.DataFrame, team_id: int, n: int = 2
+) -> dict[str, list[str]]:
     """For each play type, the team's top `n` rotation players by possessions
     for this team."""
     rot_ids = set(rot.loc[rot["team_id"] == team_id, "player_id"])
-    pt = skills[(skills["team_id"] == team_id) & (skills["skill_group"] == "play_type")
-                & skills["player_id"].isin(rot_ids)]
+    pt = skills[
+        (skills["team_id"] == team_id)
+        & (skills["skill_group"] == "play_type")
+        & skills["player_id"].isin(rot_ids)
+    ]
     out: dict[str, list[str]] = {}
     for skill, grp in pt.groupby("skill"):
-        out[str(skill)] = grp.sort_values("volume_team", ascending=False)["player_name"].head(n).tolist()
+        out[str(skill)] = (
+            grp.sort_values("volume_team", ascending=False)["player_name"].head(n).tolist()
+        )
     return out
 
 
@@ -240,7 +321,7 @@ def flag_sentence(lab: str, team: str, skill: str) -> str:
             REAL: f"{team} is likely to pressure the ball and force turnovers, across the rotation.",
             STAR: f"{team} is likely to force turnovers, mostly through one player.",
             TEAM_LEVEL: f"{team} is likely to force turnovers as a team, "
-                        "with no single player standing out.",
+            "with no single player standing out.",
             LATENT: f"{team} doesn't force many turnovers as a team, but has players who can.",
             NONE: f"{team} is unlikely to force many turnovers.",
         }[lab]
@@ -248,9 +329,8 @@ def flag_sentence(lab: str, team: str, skill: str) -> str:
     return {
         REAL: f"{team} is a likely threat here: {name} is how they play.",
         STAR: f"{team} is a likely threat through one player on {name}.",
-        LATENT: f"{team} doesn't do {name} often and well as a team, "
-                "but has the players for it.",
+        LATENT: f"{team} doesn't do {name} often and well as a team, but has the players for it.",
         TEAM_LEVEL: f"{team} is likely to cause problems on {name} as a team, "
-                    "with no single player standing out.",
+        "with no single player standing out.",
         NONE: f"{team} is unlikely to punish {name}.",
     }[lab]
