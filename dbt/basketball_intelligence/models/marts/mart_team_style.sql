@@ -6,7 +6,9 @@
 -- side 'offense' is the team's own attack; 'defense' is what opponents did
 -- against it. efficiency_pctile is always "100 = best for this team": on
 -- defense, allowing fewer points per possession or a lower FG% ranks higher.
--- frequency_pctile is style, not quality: 100 = does it the most.
+-- frequency_pctile is style, not quality: 100 = does it the most. For factor
+-- rows frequency_pctile equals efficiency_pctile (the factor is its own
+-- frequency, so it is ranked the way its quality is).
 --
 -- skill_group play_type: Synergy share of possessions and points per possession.
 -- skill_group zone:      share of field goal attempts by zone and FG% there.

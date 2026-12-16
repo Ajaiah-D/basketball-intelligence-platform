@@ -1,5 +1,5 @@
 """The numbers behind the Teams page's Scouting tab: mart_team_style,
-mart_player_skill and each player's games. The two marts are newer than
+mart_player_skill and each player's games. The three marts are newer than
 some published warehouses, so the tab checks scouting_available() first."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ SCOUTING_MARTS = (
 
 
 def scouting_available() -> bool:
-    """Whether the warehouse has both scouting marts."""
+    """Whether the warehouse has all three scouting marts."""
     return objects_exist(*SCOUTING_MARTS)
 
 

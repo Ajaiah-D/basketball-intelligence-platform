@@ -86,3 +86,15 @@ def test_factor_frequency_percentile_matches_efficiency_percentile(con):
         "and frequency_pctile is distinct from efficiency_pctile"
     ).fetchone()[0]
     assert bad == 0
+
+
+def test_defensive_turnovers_percentile_rewards_forcing_more(con):
+    df = con.execute(
+        "select efficiency, efficiency_pctile from main_marts.mart_team_style "
+        "where season = ? and side = 'defense' and skill = 'turnovers' "
+        "order by efficiency desc",
+        [SEASON],
+    ).df()
+    # The highest opponent turnover rate is the best defense at forcing them.
+    assert df["efficiency_pctile"].iloc[0] == 100.0
+    assert df["efficiency_pctile"].iloc[-1] == 0.0

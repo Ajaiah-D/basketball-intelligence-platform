@@ -13,7 +13,7 @@ from core.fmt import ordinal
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule as schedule_data
 from dashboard.views.teams.common import TEAMS_TAB_KEY
-from dashboard.views.teams.scouting import _upcoming_threats
+from dashboard.views.teams.scouting import FACTOR_NAMES, _upcoming_threats
 
 SCRIPT = """
 from dashboard.views import teams
@@ -95,11 +95,16 @@ def test_scouting_tab_expander_titles_use_ordinals(con):
 
 
 def test_early_season_banner_appears_for_a_young_season(con):
+    # Restore the real function afterwards: the module outlives the AppTest.
     script = """
 from dashboard.lib.data import scouting as data
+real = data.team_games_played
 data.team_games_played = lambda season, team_id: 5
-from dashboard.views import teams
-teams.render()
+try:
+    from dashboard.views import teams
+    teams.render()
+finally:
+    data.team_games_played = real
 """
     at = AppTest.from_string(script, default_timeout=90)
     at.session_state["season"] = "2024-25"
@@ -129,3 +134,22 @@ def test_upcoming_threats_only_counts_unplayed_games_in_the_window(monkeypatch):
     monkeypatch.setattr(schedule_data, "team_schedule", lambda season, team: games)
     out = _upcoming_threats("2025-26", "AAA", {"THR"}, today=today)
     assert sorted(out) == ["Jan 10 vs THR", "Jan 13 vs THR"]
+
+
+def test_identity_notes_that_play_types_are_season_totals(con):
+    at = _scouting_app("2024-25")
+    assert any("season totals" in c.value and "no date range" in c.value for c in at.caption)
+
+
+def test_strengths_name_factors_by_side(con):
+    assert FACTOR_NAMES == {
+        ("offense", "turnovers"): "Ball security",
+        ("defense", "turnovers"): "Forcing turnovers",
+        ("defense", "offensive_rebounding"): "Limiting offensive rebounds",
+        ("defense", "free_throws"): "Limiting free throws",
+    }
+    at = _scouting_app("2024-25")
+    bullets = [line for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
+    assert bullets
+    # turnovers is renamed on both sides, so the bare name never shows
+    assert not any(b.startswith("- Turnovers:") for b in bullets), bullets

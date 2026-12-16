@@ -514,3 +514,20 @@ def test_every_flag_sentence_avoids_will_and_latent_avoids_rarely(skill):
 def test_flag_sentence_keeps_skill_name_casing():
     for lab in (sc.REAL, sc.STAR, sc.LATENT, sc.TEAM_LEVEL, sc.NONE):
         assert "P&R roll man" in sc.flag_sentence(lab, "BBB", "prrollman"), lab
+
+
+def test_team_level_sentence_without_player_data_does_not_claim_no_player_stands_out():
+    text = sc.flag_sentence(sc.TEAM_LEVEL, "BBB", "transition", has_players=False)
+    assert text == "BBB is likely to take Transition away as a team defense."
+    assert "standing out" not in text
+    assert " will " not in f" {text.lower()} "
+
+
+def test_team_level_sentence_with_player_data_keeps_the_no_single_player_wording():
+    assert "no single player standing out" in sc.flag_sentence(sc.TEAM_LEVEL, "BBB", "transition")
+    assert "no single player standing out" in sc.flag_sentence(sc.TEAM_LEVEL, "BBB", "turnovers")
+
+
+def test_has_players_false_keeps_skill_name_casing():
+    text = sc.flag_sentence(sc.TEAM_LEVEL, "BBB", "prrollman", has_players=False)
+    assert "P&R roll man" in text

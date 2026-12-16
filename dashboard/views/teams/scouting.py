@@ -17,6 +17,7 @@ from dashboard.lib import glossary
 from dashboard.lib import scouting as sc
 from dashboard.lib.data import schedule as schedule_data
 from dashboard.lib.data import scouting as data
+from dashboard.lib.data.core import CACHE_TTL_SECONDS, warehouse_path, warehouse_version
 from dashboard.lib.widget_state import choice
 from dashboard.views.teams.common import ROW_HEIGHT, TEAM_PICK_KEY, section
 
@@ -25,6 +26,16 @@ CAVEAT = (
     "Every flag is a likelihood from season numbers, not a prediction. "
     "Doesn't know who is injured or resting."
 )
+PLAY_TYPE_NOTE = "Play types are season totals; the NBA publishes no date range for them."
+
+# What a factor is called in Strengths, by side: on defense "turnovers" means
+# forcing them, and the rebound and free-throw factors mean limiting them.
+FACTOR_NAMES = {
+    ("offense", "turnovers"): "Ball security",
+    ("defense", "turnovers"): "Forcing turnovers",
+    ("defense", "offensive_rebounding"): "Limiting offensive rebounds",
+    ("defense", "free_throws"): "Limiting free throws",
+}
 
 
 def _pick_team(standings: pd.DataFrame) -> pd.Series:
@@ -36,6 +47,12 @@ def _pick_team(standings: pd.DataFrame) -> pd.Series:
 
 def _name(skill: str) -> str:
     return sc.SKILL_NAMES.get(skill, skill)
+
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def _rotation(season: str, path: str, version: int) -> pd.DataFrame:
+    # path and version are only there to be part of the cache key.
+    return sc.rotation(data.player_games(season))
 
 
 def _identity(
@@ -79,6 +96,7 @@ def _identity(
             )
         },
     )
+    st.caption(PLAY_TYPE_NOTE)
 
 
 def _strengths(style: pd.DataFrame, team_id: int) -> None:
@@ -92,7 +110,8 @@ def _strengths(style: pd.DataFrame, team_id: int) -> None:
         col.markdown(f"**{title}**")
         r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
         for r in top.itertuples():
-            col.markdown(f"- {_name(r.skill)}: {ordinal(round(r.efficiency_pctile))} percentile")
+            shown = FACTOR_NAMES.get((side, r.skill), _name(r.skill))
+            col.markdown(f"- {shown}: {ordinal(round(r.efficiency_pctile))} percentile")
 
 
 def _upcoming_threats(
@@ -123,22 +142,45 @@ def _title(skill: str, direction: str, our_side: str, pctile: float) -> str:
     return f"{_name(skill)}: relying on it ({rank} percentile for use)"
 
 
-def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
+def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dict[str, Any]]:
+    """Each weakness of the team with the teams that could punish it (the
+    labelled rows, No threat left out). Plain data, so reruns of the page skip
+    the work; path and version are only there to be part of the cache key."""
+    style = data.team_style(season)
+    skills = data.player_skill(season)
+    rot = _rotation(season, path, version)
+    out: list[dict[str, Any]] = []
+    w: Any  # itertuples() rows: pandas-stubs types each field as any scalar
+    for w in sc.weaknesses(style, team_id).itertuples():
+        p = sc.punishers(style, skills, rot, team_id, pd.Series(w._asdict()))
+        out.append(
+            {
+                "skill": str(w.skill),
+                "direction": str(w.direction),
+                "our_side": str(w.our_side),
+                "our_pctile": float(w.our_pctile),
+                "shown": p[p["label"] != sc.NONE].reset_index(drop=True),
+            }
+        )
+    return out
+
+
+def _beware(season: str, team: str, style: pd.DataFrame, team_id: int) -> None:
     section("Beware", glossary.TERMS["Beware"])
     if not (style["team_id"] == team_id).any():
         st.markdown("No scouting rows for this team this season.")
         return
-    weak = sc.weaknesses(style, team_id)
-    if weak.empty:
+    weak = _beware_data(season, team_id, str(warehouse_path()), warehouse_version())
+    if not weak:
         st.markdown("No skill falls in the league's bottom third, and no reliance stands out.")
         return
     real_teams: set[str] = set()
-    w: Any  # itertuples() rows: pandas-stubs types each field as any scalar
-    for w in weak.itertuples():
-        w_series = pd.Series(w._asdict())
-        p = sc.punishers(style, skills, rot, team_id, w_series)
-        shown = p[p["label"] != sc.NONE]
-        title = _title(w.skill, w.direction, w.our_side, w.our_pctile)
+    for w in weak:
+        shown = w["shown"]
+        title = _title(w["skill"], w["direction"], w["our_side"], w["our_pctile"])
+        # Their defense against a play type or zone has no player data.
+        has_players = w["skill"] in sc.PERSONNEL_SKILLS[w["direction"]]
         with st.expander(title, expanded=False):
             if shown.empty:
                 st.markdown("No team looks likely to punish this right now.")
@@ -152,7 +194,9 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
                         "Capable rotation players": [", ".join(c) for c in shown["capable"]],
                         "Mismatch": shown["mismatch"],
                         "Why": [
-                            sc.flag_sentence(str(r.label), str(r.team_abbreviation), str(w.skill))
+                            sc.flag_sentence(
+                                str(r.label), str(r.team_abbreviation), w["skill"], has_players
+                            )
                             for r in shown.itertuples()
                         ],
                     }
@@ -162,7 +206,10 @@ def _beware(season: str, team: str, style, skills, rot, team_id: int) -> None:
                 row_height=ROW_HEIGHT,
                 column_config={
                     "Mismatch": st.column_config.NumberColumn(
-                        help="Their percentile at it minus yours. Bigger is a bigger gap.",
+                        help=(
+                            "How high they rank at it plus how exposed you are. "
+                            "Bigger is a bigger gap."
+                        ),
                         format="%.0f",
                     )
                 },
@@ -187,10 +234,10 @@ def render_scouting(season: str, standings: pd.DataFrame) -> None:
         st.info("No scouting data for this season yet.")
         return
     skills = data.player_skill(season)
-    rot = sc.rotation(data.player_games(season))
+    rot = _rotation(season, str(warehouse_path()), warehouse_version())
     if sc.is_early_season(data.team_games_played(season, team_id)):
         st.warning("Early season: rankings still move a lot.")
     _identity(season, style, skills, rot, team_id, len(standings))
     _strengths(style, team_id)
-    _beware(season, team, style, skills, rot, team_id)
+    _beware(season, team, style, team_id)
     st.caption(CAVEAT)

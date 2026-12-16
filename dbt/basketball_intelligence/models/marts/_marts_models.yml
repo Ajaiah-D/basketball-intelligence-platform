@@ -897,7 +897,9 @@ models:
       One row per team, season, side and skill (play types, shot zones and
       three Four Factors), 2024-25 on, with league percentiles. efficiency_pctile
       is 100 = best for this team on this side; frequency_pctile is 100 = does
-      it the most. Feeds the Teams page's Scouting tab.
+      it the most. For factor rows frequency_pctile equals efficiency_pctile
+      (a factor's frequency is the factor itself). Feeds the Teams page's
+      Scouting tab.
     columns:
       - name: side
         tests:

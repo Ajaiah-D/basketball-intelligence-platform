@@ -314,8 +314,10 @@ def is_early_season(team_games: int) -> bool:
     return team_games < EARLY_SEASON_GAMES
 
 
-def flag_sentence(lab: str, team: str, skill: str) -> str:
-    """One likelihood sentence per label. Never 'will'."""
+def flag_sentence(lab: str, team: str, skill: str, has_players: bool = True) -> str:
+    """One likelihood sentence per label. Never 'will'. has_players False means
+    there is no player data for the row (their defense against a play type or
+    zone), so the team-level sentence cannot say no player stands out."""
     if skill == "turnovers":
         return {
             REAL: f"{team} is likely to pressure the ball and force turnovers, across the rotation.",
@@ -326,6 +328,8 @@ def flag_sentence(lab: str, team: str, skill: str) -> str:
             NONE: f"{team} is unlikely to force many turnovers.",
         }[lab]
     name = SKILL_NAMES.get(skill, skill)
+    if not has_players and lab == TEAM_LEVEL:
+        return f"{team} is likely to take {name} away as a team defense."
     return {
         REAL: f"{team} is a likely threat here: {name} is how they play.",
         STAR: f"{team} is a likely threat through one player on {name}.",
