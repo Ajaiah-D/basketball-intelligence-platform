@@ -145,6 +145,8 @@ def test_run_passes_the_birthdate_cap(tmp_path, monkeypatch):
         "fetch_player_shot_locations",
         "fetch_player_play_types",
         "fetch_player_base",
+        "fetch_team_play_types",
+        "fetch_team_shot_locations",
     ]:
         monkeypatch.setattr(ni, name, lambda *a: pd.DataFrame({"x": [1]}))
     monkeypatch.setattr(

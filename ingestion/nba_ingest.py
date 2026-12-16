@@ -69,6 +69,7 @@ from nba_api.stats.endpoints import (
     leaguedashplayershotlocations,
     leaguedashplayerstats,
     leaguedashptdefend,
+    leaguedashteamshotlocations,
     leaguedashteamstats,
     leaguegamelog,
     leaguehustlestatsplayer,
@@ -93,6 +94,7 @@ from core.constants import (
     ON_OFF_FIRST_SEASON,
     PBP_MAX_NEW_GAMES_PER_RUN,
     PLAY_TYPES_FIRST_SEASON,
+    SCOUTING_FIRST_SEASON,
     SHOT_LOCATIONS_FIRST_SEASON,
 )
 from core.io import (
@@ -145,6 +147,8 @@ SHRINK_GUARDED = frozenset(
         "player_shot_locations",
         "player_play_types",
         "player_base",
+        "team_play_types",
+        "team_shot_locations",
     }
 )
 
@@ -555,6 +559,74 @@ def fetch_player_play_types(season: str) -> pd.DataFrame:
     return out
 
 
+# The team pulls leave out putbacks (covered by offensive rebounding) and
+# Misc (what fits nowhere else): 9 play types x offense and defense.
+TEAM_PLAY_TYPES = tuple(p for p in PLAY_TYPES if p not in ("OffRebound", "Misc"))
+
+
+def has_team_scouting(season: str) -> bool:
+    """Whether `season` gets the team scouting pulls (SCOUTING_FIRST_SEASON on)."""
+    return int(season[:4]) >= int(SCOUTING_FIRST_SEASON[:4])
+
+
+def fetch_team_play_types(season: str) -> pd.DataFrame:
+    """Every team's possessions by play type for one season, as season
+    totals, on offense (what the team ran) and on defense (what opponents ran
+    against it, and how well). One call per play type and side; SIDE says
+    which."""
+    log.info("Fetching team play types for %s (18 calls) ...", season)
+    frames = []
+    for grouping, side in (("offensive", "offense"), ("defensive", "defense")):
+        for play_type in TEAM_PLAY_TYPES:
+            df = call_endpoint(
+                synergyplaytypes.SynergyPlayTypes,
+                season=season,
+                per_mode_simple="Totals",
+                player_or_team_abbreviation="T",
+                play_type_nullable=play_type,
+                type_grouping_nullable=grouping,
+                season_type_all_star="Regular Season",
+            )
+            if not df.empty:
+                df["SIDE"] = side
+                frames.append(df)
+    out = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    out["season"] = season
+    log.info("  %d team play-type rows", len(out))
+    return out
+
+
+def fetch_team_shot_locations(season: str) -> pd.DataFrame:
+    """Every team's field goals by zone for one season: its own shots (SIDE
+    offense, the Base measure) and its opponents' (SIDE defense, the Opponent
+    measure). The Opponent answer names its stats OPP_FGA and so on; the
+    prefix is dropped so both sides share column names."""
+    log.info("Fetching team shot locations for %s ...", season)
+    frames = []
+    for measure, side in (("Base", "offense"), ("Opponent", "defense")):
+        df = call_endpoint(
+            leaguedashteamshotlocations.LeagueDashTeamShotLocations,
+            season=season,
+            distance_range="By Zone",
+            measure_type_simple=measure,
+            per_mode_detailed="Totals",
+            season_type_all_star="Regular Season",
+        )
+        if isinstance(df.columns, pd.MultiIndex):
+            df.columns = [
+                "_".join(
+                    p for p in (flat_zone(str(zone)), str(stat).removeprefix("OPP_")) if p
+                )
+                for zone, stat in df.columns
+            ]
+        df["SIDE"] = side
+        frames.append(df)
+    out = pd.concat(frames, ignore_index=True)
+    out["season"] = season
+    log.info("  %d team shot-location rows", len(out))
+    return out
+
+
 def has_on_off(season: str) -> bool:
     """Whether the NBA publishes lineup-based on/off for `season`."""
     return int(season[:4]) >= int(ON_OFF_FIRST_SEASON[:4])
@@ -770,6 +842,9 @@ def run(
         wants_shots = has_shot_locations(season) and needed("player_shot_locations")
         wants_play_types = has_play_types(season) and needed("player_play_types")
         wants_base = has_fouls_drawn(season) and needed("player_base")
+        wants_team_scouting = has_team_scouting(season) and (
+            needed("team_play_types") or needed("team_shot_locations")
+        )
         if not (
             needed("player_game_logs")
             or needed("team_game_logs")
@@ -781,6 +856,7 @@ def run(
             or wants_shots
             or wants_play_types
             or wants_base
+            or wants_team_scouting
         ):
             log.info("[%d/%d] %s already ingested - skipping", i, len(seasons), season)
             continue
@@ -818,6 +894,9 @@ def run(
             save(fetch_player_play_types(season), "player_play_types", season)
         if wants_base:
             save(fetch_player_base(season), "player_base", season)
+        if wants_team_scouting:
+            save(fetch_team_play_types(season), "team_play_types", season)
+            save(fetch_team_shot_locations(season), "team_shot_locations", season)
         if season == latest and team_logs is not None:
             team_logs_latest = team_logs
 

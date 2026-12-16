@@ -37,6 +37,8 @@ def _no_bio_or_defense_calls(monkeypatch):
     )
     monkeypatch.setattr(nba_ingest, "fetch_player_play_types", lambda s: pd.DataFrame({"x": [1]}))
     monkeypatch.setattr(nba_ingest, "fetch_player_base", lambda s: pd.DataFrame({"x": [1]}))
+    monkeypatch.setattr(nba_ingest, "fetch_team_play_types", lambda s: pd.DataFrame({"x": [1]}))
+    monkeypatch.setattr(nba_ingest, "fetch_team_shot_locations", lambda s: pd.DataFrame({"x": [1]}))
 
 
 def test_a_season_with_no_games_yet_skips_play_by_play(monkeypatch):

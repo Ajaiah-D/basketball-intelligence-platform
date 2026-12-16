@@ -42,6 +42,11 @@ FOULS_DRAWN_FIRST_SEASON = "2005-06"
 # earlier return no rows.
 ON_OFF_FIRST_SEASON = "2007-08"
 
+# Team scouting (team play types and team shot zones, offense and defense,
+# and the Scouting tab built on them) covers the current season going
+# forward; 2024-25 and 2025-26 are pulled to test it.
+SCOUTING_FIRST_SEASON = "2024-25"
+
 # current_season() rolls over to the new season on the 1st of this month,
 # about three weeks before opening night.
 SEASON_START_MONTH = 10
