@@ -381,6 +381,30 @@ TERMS = {
         "The share of 1,000 simulated seasons in which your team "
         "finished with the league's best record (a tie counts)."
     ),
+    "Beware": (
+        "Where this team ranks in the league's bottom third, and which teams are "
+        "likely able to punish it. A threat needs both: they do the thing often "
+        "and well, and their current rotation has players at the 60th percentile "
+        "or better at it."
+    ),
+    "Real threat": (
+        "The team does this often and well, and two or more rotation players "
+        "are at the 60th percentile or better at it."
+    ),
+    "Star-dependent": (
+        "The team does this often and well, but only one rotation player is at "
+        "the 60th percentile or better at it: take him away and it is likely gone."
+    ),
+    "Latent": (
+        "The team doesn't do this often and well, but two or more rotation "
+        "players are at the 60th percentile or better at it, so a coach could "
+        "lean on it."
+    ),
+    "Team-level threat": (
+        "The team does this often and well, or its defense ranks in the top "
+        "third at taking it away, with no single rotation player at the 60th "
+        "percentile or better, or no player-level data for this skill."
+    ),
 }
 
 

@@ -1,4 +1,4 @@
-"""The Teams page (dashboard/views/teams/), rendered with AppTest: its three
+"""The Teams page (dashboard/views/teams/), rendered with AppTest: its four
 tabs, the Team tab and the Team stats tab.
 
 Runs against the real warehouse via the `con` fixture, like
@@ -428,9 +428,9 @@ def test_each_column_set_has_its_own_table_key():
     assert len(TABLE_KEYS) == len(league.COLUMN_SETS)
 
 
-def test_the_page_has_three_tabs_and_opens_on_team(con):
+def test_the_page_has_four_tabs_and_opens_on_team(con):
     at = _page(MODERN)
-    assert [t.label for t in at.tabs] == ["Team", "Team stats", "Standings"]
+    assert [t.label for t in at.tabs] == ["Team", "Scouting", "Team stats", "Standings"]
     assert at.session_state[TEAMS_TAB_KEY] == "Team"
     # Only the active tab is drawn: no Team stats table, no standings.
     assert not [d for d in at.dataframe if d.key in TABLE_KEYS]

@@ -8,11 +8,12 @@ each in its own tab.
   breakdown.py  the player breakdown: the rotation on one area at a time
   league.py     the Team stats tab: every team's ratings and Four Factors;
                 a row click opens that team on the Team tab
+  scouting.py   the Scouting tab: identity, strengths, Beware
   standings.py  the Standings tab
   common.py     the tab and team-picker keys, the heading style and the
                 grid row height the tabs share
 
-This module is the page: a title and the three tabs. Only the active tab is
+This module is the page: a title and the four tabs. Only the active tab is
 drawn (lib.tabs.keyed_tabs), so a Team stats row click switches tabs by
 setting state, and the hidden tabs cost nothing.
 """
@@ -27,10 +28,11 @@ from dashboard.lib.tabs import keyed_tabs
 from dashboard.lib.widget_state import hold_keys
 from dashboard.views.teams import breakdown, league, scatter
 from dashboard.views.teams.common import TEAM_PICK_KEY, TEAMS_TAB_KEY
+from dashboard.views.teams.scouting import render_scouting
 from dashboard.views.teams.standings import CONF_KEY, render_standings
 from dashboard.views.teams.team import render_team
 
-TABS = ["Team", "Team stats", "Standings"]
+TABS = ["Team", "Scouting", "Team stats", "Standings"]
 
 # The choices each tab keeps while another tab is open (lib.widget_state.
 # hold_keys): the team, the Team tab's area and scatter pickers, the column
@@ -55,6 +57,8 @@ def render() -> None:
     with tabs[active]:
         if active == "Team":
             render_team(season, standings)
+        elif active == "Scouting":
+            render_scouting(season, standings)
         elif active == "Team stats":
             league.render_team_stats(season, standings)
         else:
