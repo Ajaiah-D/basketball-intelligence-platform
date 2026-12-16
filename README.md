@@ -252,7 +252,10 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   players in their current rotation). It is the one place on the site with
   labels and likelihood sentences, shown beside the numbers behind them.
   Flags are likelihoods from season numbers; the tab doesn't know who is
-  injured. *Team stats*
+  injured. Upcoming games (next 14 days) are flagged on observed play-type
+  numbers only: the opponent runs a play 12+ times a game at or above league
+  points per possession and the team allows 0.05+ above league on it, with
+  those numbers printed. *Team stats*
   is every team's table with Basic, Advanced (ratings, pace) and Four Factors
   column sets; a click on a row opens that team. *Standings* has last-5 form
   for either conference or the whole league. A player traded mid-season counts

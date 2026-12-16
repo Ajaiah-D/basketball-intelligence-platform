@@ -1,7 +1,7 @@
 """The Teams page's Scouting tab: one team's identity, strengths and the
-Beware list (its weaknesses and who can likely punish them), with upcoming
-games against Real threats flagged. Logic lives in lib/scouting.py; this
-module only lays it out."""
+Beware list (its weaknesses and who can likely punish them), and the upcoming
+games whose play types line up against it on observed numbers. Logic lives in
+lib/scouting.py; this module only lays it out."""
 
 from __future__ import annotations
 
@@ -25,6 +25,11 @@ UPCOMING_DAYS = 14
 CAVEAT = (
     "Every flag is a likelihood from season numbers, not a prediction. "
     "Doesn't know who is injured or resting."
+)
+NO_COLLISIONS = "No upcoming game in the next 14 days lines up against you on these numbers."
+COLLISION_CAPTION = (
+    "Flagged when they run the play 12+ times a game at or above league points per "
+    "possession, and you allow at least 0.05 above league. Season-to-date numbers."
 )
 PLAY_TYPE_NOTE = "Play types are season totals; the NBA publishes no date range for them."
 
@@ -114,10 +119,8 @@ def _strengths(style: pd.DataFrame, team_id: int) -> None:
             col.markdown(f"- {shown}: {ordinal(round(r.efficiency_pctile))} percentile")
 
 
-def _upcoming_threats(
-    season: str, team: str, threat_teams: set[str], today: date | None = None
-) -> list[str]:
-    """Unplayed games from today through UPCOMING_DAYS ahead against a threat team."""
+def _upcoming_games(season: str, team: str, today: date | None = None) -> list[tuple[date, str]]:
+    """(date, opponent) for unplayed games from today through UPCOMING_DAYS ahead."""
     games = schedule_data.team_schedule(season, team)
     if games.empty:
         return []
@@ -125,12 +128,71 @@ def _upcoming_threats(
     games = games[~games["is_final"].astype(bool)]
     dates = pd.to_datetime(games["game_date"]).dt.date
     soon = games[(dates >= today) & (dates <= today + timedelta(days=UPCOMING_DAYS))]
-    flagged: list[str] = []
+    out: list[tuple[date, str]] = []
     g: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for g in soon.itertuples():
-        if g.opponent in threat_teams:
-            flagged.append(f"{pd.to_datetime(g.game_date).strftime('%b %d')} vs {g.opponent}")
-    return flagged
+        out.append((pd.to_datetime(g.game_date).date(), str(g.opponent)))
+    return out
+
+
+def collision_line(
+    game_date: date, opponent: str, collisions: pd.DataFrame, who: dict[str, list[str]]
+) -> str:
+    """One game's line: each play type that lines up, with the numbers that
+    decided it."""
+    parts = []
+    c: Any  # itertuples() rows: pandas-stubs types each field as any scalar
+    for c in collisions.itertuples():
+        text = (
+            f"{_name(c.skill)}: {opponent} run it {c.their_poss_pg:.1f} times a game at "
+            f"{c.their_ppp:.2f} points per possession (league {c.league_off_ppp:.2f}); "
+            f"you allow {c.our_allowed:.2f} (league {c.league_def_ppp:.2f})."
+        )
+        names = who.get(c.skill, [])
+        if names:
+            text += f" Who runs it: {', '.join(names)}."
+        parts.append(f"{text} Through {c.their_games} and {c.our_games} games.")
+    return f"{game_date:%b} {game_date.day} vs {opponent} · " + " ".join(parts)
+
+
+def upcoming_collision_lines(
+    games: list[tuple[date, str]],
+    style: pd.DataFrame,
+    skills: pd.DataFrame,
+    rot: pd.DataFrame,
+    team_id: int,
+) -> list[str]:
+    """A line for each game with at least one play type that lines up."""
+    ids = dict(zip(style["team_abbreviation"], style["team_id"], strict=False))
+    lines: list[str] = []
+    for game_date, opponent in games:
+        if opponent not in ids:
+            continue
+        opp_id = int(ids[opponent])
+        hits = sc.game_collisions(style, team_id, opp_id)
+        if hits.empty:
+            continue
+        who = sc.carriers(skills, rot, opp_id)
+        lines.append(collision_line(game_date, opponent, hits, who))
+    return lines
+
+
+def _upcoming(
+    season: str,
+    team: str,
+    style: pd.DataFrame,
+    skills: pd.DataFrame,
+    rot: pd.DataFrame,
+    team_id: int,
+) -> None:
+    lines = upcoming_collision_lines(_upcoming_games(season, team), style, skills, rot, team_id)
+    if not lines:
+        st.markdown(NO_COLLISIONS)
+        return
+    section("Coming up: plays that line up against you")
+    for line in lines:
+        st.markdown("- " + line)
+    st.caption(COLLISION_CAPTION)
 
 
 def _title(skill: str, direction: str, our_side: str, pctile: float) -> str:
@@ -166,7 +228,7 @@ def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dic
     return out
 
 
-def _beware(season: str, team: str, style: pd.DataFrame, team_id: int) -> None:
+def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
     section("Beware", glossary.TERMS["Beware"])
     if not (style["team_id"] == team_id).any():
         st.markdown("No scouting rows for this team this season.")
@@ -175,7 +237,6 @@ def _beware(season: str, team: str, style: pd.DataFrame, team_id: int) -> None:
     if not weak:
         st.markdown("No skill falls in the league's bottom third, and no reliance stands out.")
         return
-    real_teams: set[str] = set()
     for w in weak:
         shown = w["shown"]
         title = _title(w["skill"], w["direction"], w["our_side"], w["our_pctile"])
@@ -185,7 +246,6 @@ def _beware(season: str, team: str, style: pd.DataFrame, team_id: int) -> None:
             if shown.empty:
                 st.markdown("No team looks likely to punish this right now.")
                 continue
-            real_teams |= set(shown.loc[shown["label"] == sc.REAL, "team_abbreviation"])
             st.dataframe(
                 pd.DataFrame(
                     {
@@ -214,9 +274,6 @@ def _beware(season: str, team: str, style: pd.DataFrame, team_id: int) -> None:
                     )
                 },
             )
-    flagged = _upcoming_threats(season, team, real_teams)
-    if flagged:
-        st.markdown("**Coming up against a Real threat:** " + " · ".join(flagged))
 
 
 def render_scouting(season: str, standings: pd.DataFrame) -> None:
@@ -239,5 +296,6 @@ def render_scouting(season: str, standings: pd.DataFrame) -> None:
         st.warning("Early season: rankings still move a lot.")
     _identity(season, style, skills, rot, team_id, len(standings))
     _strengths(style, team_id)
-    _beware(season, team, style, team_id)
+    _beware(season, style, team_id)
+    _upcoming(season, team, style, skills, rot, team_id)
     st.caption(CAVEAT)

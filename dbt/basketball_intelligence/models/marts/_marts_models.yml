@@ -898,7 +898,10 @@ models:
       three Four Factors), 2024-25 on, with league percentiles. efficiency_pctile
       is 100 = best for this team on this side; frequency_pctile is 100 = does
       it the most. For factor rows frequency_pctile equals efficiency_pctile
-      (a factor's frequency is the factor itself). Feeds the Teams page's
+      (a factor's frequency is the factor itself). volume is the season total
+      behind the frequency (possessions for play types, field goal attempts for
+      zones, null for factors) and games is the team's games played that
+      season, so volume / games is a per-game rate. Feeds the Teams page's
       Scouting tab.
     columns:
       - name: side

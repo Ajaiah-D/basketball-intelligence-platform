@@ -98,3 +98,24 @@ def test_defensive_turnovers_percentile_rewards_forcing_more(con):
     # The highest opponent turnover rate is the best defense at forcing them.
     assert df["efficiency_pctile"].iloc[0] == 100.0
     assert df["efficiency_pctile"].iloc[-1] == 0.0
+
+
+def test_team_style_play_types_carry_volume_and_games_played(con):
+    df = con.execute(
+        "select volume, games, skill_group from main_marts.mart_team_style "
+        "where skill_group = 'play_type'"
+    ).df()
+    assert len(df)
+    assert df["volume"].notna().all() and (df["volume"] > 0).all()
+    assert df["games"].notna().all()
+    assert df["games"].between(1, 82).all()
+
+
+def test_team_style_volume_is_null_for_factors_and_games_is_set_everywhere(con):
+    bad = con.execute(
+        "select count(*) from main_marts.mart_team_style "
+        "where (skill_group = 'factor' and volume is not null) "
+        "   or (skill_group = 'zone' and volume is null) "
+        "   or games is null"
+    ).fetchone()[0]
+    assert bad == 0

@@ -38,6 +38,8 @@ ROTATION_MPG = 15.0
 ROTATION_GAMES = 10
 CAPABLE_MIN = 60.0
 EARLY_SEASON_GAMES = 15
+COLLISION_MIN_POSS_PG = 12.0  # they run the play type this many times a game
+COLLISION_LEAK_MIN = 0.05  # we allow this much above league points per possession
 
 REAL = "Real threat"
 STAR = "Star-dependent"
@@ -338,3 +340,76 @@ def flag_sentence(lab: str, team: str, skill: str, has_players: bool = True) -> 
         "with no single player standing out.",
         NONE: f"{team} is unlikely to punish {name}.",
     }[lab]
+
+
+COLLISION_COLUMNS = [
+    "skill",
+    "their_poss_pg",
+    "their_ppp",
+    "league_off_ppp",
+    "our_allowed",
+    "league_def_ppp",
+    "their_games",
+    "our_games",
+]
+
+
+def game_collisions(style: pd.DataFrame, us_id: int, them_id: int) -> pd.DataFrame:
+    """The play types on which an opponent's offense lines up against our
+    defense, from observed season numbers only (one season's style frame).
+
+    A play type is flagged when all three hold:
+      1. they run it at least COLLISION_MIN_POSS_PG times a game
+         (season possessions / games played);
+      2. their points per possession on it are at least the league's;
+      3. we allow at least COLLISION_LEAK_MIN more points per possession on it
+         than the league does.
+    League averages are possession-weighted across every team:
+    sum(volume * efficiency) / sum(volume), per side and play type.
+
+    Sorted by their possessions a game, most first. Empty (same columns) when
+    nothing lines up."""
+    empty = pd.DataFrame(columns=COLLISION_COLUMNS)
+    needed = {"team_id", "side", "skill_group", "skill", "efficiency", "volume", "games"}
+    if style.empty or not needed <= set(style.columns):
+        return empty
+    pt = style[(style["skill_group"] == "play_type")].dropna(
+        subset=["volume", "games", "efficiency"]
+    )
+    pt = pt[pt["volume"] > 0].assign(points=lambda d: d["volume"] * d["efficiency"])
+    league = pt.groupby(["side", "skill"])[["points", "volume"]].sum()
+    league_ppp = league["points"] / league["volume"]
+    theirs = pt[(pt["team_id"] == them_id) & (pt["side"] == "offense")].set_index("skill")
+    ours = pt[(pt["team_id"] == us_id) & (pt["side"] == "defense")].set_index("skill")
+    rows = []
+    for skill in theirs.index.intersection(ours.index):
+        t, o = theirs.loc[skill], ours.loc[skill]
+        if t["games"] <= 0:
+            continue
+        poss_pg = float(t["volume"] / t["games"])
+        league_off = float(league_ppp[("offense", skill)])
+        league_def = float(league_ppp[("defense", skill)])
+        if (
+            poss_pg >= COLLISION_MIN_POSS_PG
+            and t["efficiency"] >= league_off
+            and o["efficiency"] >= league_def + COLLISION_LEAK_MIN
+        ):
+            rows.append(
+                {
+                    "skill": str(skill),
+                    "their_poss_pg": poss_pg,
+                    "their_ppp": float(t["efficiency"]),
+                    "league_off_ppp": league_off,
+                    "our_allowed": float(o["efficiency"]),
+                    "league_def_ppp": league_def,
+                    "their_games": int(t["games"]),
+                    "our_games": int(o["games"]),
+                }
+            )
+    if not rows:
+        return empty
+    return (
+        pd.DataFrame(rows, columns=COLLISION_COLUMNS)
+        .sort_values("their_poss_pg", ascending=False, kind="mergesort")
+        .reset_index(drop=True)
+    )

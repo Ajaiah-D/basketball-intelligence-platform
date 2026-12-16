@@ -14,11 +14,16 @@
 -- skill_group zone:      share of field goal attempts by zone and FG% there.
 -- skill_group factor:    three Four Factors from mart_team_profile, where
 --                        frequency is the factor itself.
+--
+-- volume is the season total behind the frequency (possessions for play
+-- types, field goal attempts for zones, null for factors) and games is the
+-- team's games played, so volume / games is a per-game rate.
 
 with play_types as (
     select season, team_id, team_abbreviation, side,
            'play_type' as skill_group, play_type as skill,
-           poss_share as frequency, ppp as efficiency
+           poss_share as frequency, ppp as efficiency,
+           possessions as volume
     from {{ ref('stg_team_play_types') }}
 ),
 
@@ -51,7 +56,8 @@ zones as (
         'zone' as skill_group, z.skill,
         100 * z.fga / nullif(sum(z.fga) over (partition by z.season, z.team_id, z.side), 0)
             as frequency,
-        100 * z.fgm / nullif(z.fga, 0) as efficiency
+        100 * z.fgm / nullif(z.fga, 0) as efficiency,
+        z.fga as volume
     from zones_long z
     join team_names n on n.season = z.season and n.team_id = z.team_id
 ),
@@ -69,29 +75,37 @@ profile as (
 factors as (
     select season, team_id, team_abbreviation, 'offense' as side, 'factor' as skill_group,
            'offensive_rebounding' as skill,
-           offensive_rebound_pct as frequency, offensive_rebound_pct as efficiency
+           offensive_rebound_pct as frequency, offensive_rebound_pct as efficiency,
+           cast(null as double) as volume
     from profile
     union all
     -- The opponent's offensive rebound rate: 100 minus the team's defensive one.
     select season, team_id, team_abbreviation, 'defense', 'factor', 'offensive_rebounding',
-           100 - defensive_rebound_pct, 100 - defensive_rebound_pct
+           100 - defensive_rebound_pct, 100 - defensive_rebound_pct,
+           cast(null as double)
     from profile
     union all
     select season, team_id, team_abbreviation, 'offense', 'factor', 'turnovers',
-           turnover_pct, turnover_pct
+           turnover_pct, turnover_pct, cast(null as double)
     from profile
     union all
     select season, team_id, team_abbreviation, 'defense', 'factor', 'turnovers',
-           opp_turnover_pct, opp_turnover_pct
+           opp_turnover_pct, opp_turnover_pct, cast(null as double)
     from profile
     union all
     select season, team_id, team_abbreviation, 'offense', 'factor', 'free_throws',
-           free_throw_rate, free_throw_rate
+           free_throw_rate, free_throw_rate, cast(null as double)
     from profile
     union all
     select season, team_id, team_abbreviation, 'defense', 'factor', 'free_throws',
-           opp_free_throw_rate, opp_free_throw_rate
+           opp_free_throw_rate, opp_free_throw_rate, cast(null as double)
     from profile
+),
+
+team_games as (
+    select season, team_id, count(distinct game_id) as games
+    from {{ ref('mart_player_game') }}
+    group by season, team_id
 ),
 
 all_skills as (
@@ -118,6 +132,7 @@ ranked as (
         season, team_id, team_abbreviation, side, skill_group, skill,
         round(frequency, 2)  as frequency,
         round(efficiency, 3) as efficiency,
+        volume,
         case when frequency is null then null else
             round(100 * (1 - (rank() over (partition by season, side, skill
                                            order by frequency desc nulls last) - 1)
@@ -135,11 +150,15 @@ ranked as (
 )
 
 select
-    season, team_id, team_abbreviation, side, skill_group, skill,
-    frequency, efficiency,
+    r.season, r.team_id, r.team_abbreviation, r.side, r.skill_group, r.skill,
+    r.frequency, r.efficiency,
+    -- volume: season possessions (play types) or field goal attempts (zones);
+    -- null for factors. games: the team's games played that season.
+    r.volume, g.games,
     -- A factor's frequency is the factor itself, so it is ranked the way its
     -- quality is (fewer turnovers is better): the two percentiles are equal.
-    case when skill_group = 'factor' then efficiency_pctile
-         else raw_frequency_pctile end as frequency_pctile,
-    efficiency_pctile, efficiency_rank
-from ranked
+    case when r.skill_group = 'factor' then r.efficiency_pctile
+         else r.raw_frequency_pctile end as frequency_pctile,
+    r.efficiency_pctile, r.efficiency_rank
+from ranked r
+left join team_games g on g.season = r.season and g.team_id = r.team_id

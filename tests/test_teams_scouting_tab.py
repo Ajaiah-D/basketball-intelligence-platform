@@ -13,7 +13,13 @@ from core.fmt import ordinal
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule as schedule_data
 from dashboard.views.teams.common import TEAMS_TAB_KEY
-from dashboard.views.teams.scouting import FACTOR_NAMES, _upcoming_threats
+from dashboard.views.teams.scouting import (
+    COLLISION_CAPTION,
+    FACTOR_NAMES,
+    NO_COLLISIONS,
+    _upcoming_games,
+    collision_line,
+)
 
 SCRIPT = """
 from dashboard.views import teams
@@ -118,7 +124,7 @@ def _games(rows):
     return pd.DataFrame(rows, columns=["game_date", "opponent", "is_final"])
 
 
-def test_upcoming_threats_only_counts_unplayed_games_in_the_window(monkeypatch):
+def test_upcoming_games_only_counts_unplayed_games_in_the_window(monkeypatch):
     today = date(2026, 1, 10)
     iso = lambda d: d.isoformat()  # noqa: E731
     games = _games(
@@ -127,13 +133,95 @@ def test_upcoming_threats_only_counts_unplayed_games_in_the_window(monkeypatch):
             (iso(today + timedelta(days=3)), "THR", False),  # in the window
             (iso(today + timedelta(days=20)), "THR", False),  # too far out
             (iso(today + timedelta(days=4)), "THR", True),  # final
-            (iso(today + timedelta(days=5)), "OTH", False),  # not a threat
+            (iso(today + timedelta(days=14)), "OTH", False),  # last day of the window
             (iso(today), "THR", False),  # today counts
         ]
     )
     monkeypatch.setattr(schedule_data, "team_schedule", lambda season, team: games)
-    out = _upcoming_threats("2025-26", "AAA", {"THR"}, today=today)
-    assert sorted(out) == ["Jan 10 vs THR", "Jan 13 vs THR"]
+    out = _upcoming_games("2025-26", "AAA", today=today)
+    assert sorted(out) == [
+        (date(2026, 1, 10), "THR"),
+        (date(2026, 1, 13), "THR"),
+        (date(2026, 1, 24), "OTH"),
+    ]
+
+
+def test_collision_line_shows_the_numbers_that_decided_it():
+    hits = pd.DataFrame(
+        [
+            {
+                "skill": "prballhandler",
+                "their_poss_pg": 20.3,
+                "their_ppp": 0.98,
+                "league_off_ppp": 0.88,
+                "our_allowed": 0.99,
+                "league_def_ppp": 0.88,
+                "their_games": 28,
+                "our_games": 27,
+            }
+        ]
+    )
+    line = collision_line(date(2026, 12, 23), "MEM", hits, {"prballhandler": ["A", "B"]})
+    assert line == (
+        "Dec 23 vs MEM · P&R ball-handler: MEM run it 20.3 times a game at 0.98 points per "
+        "possession (league 0.88); you allow 0.99 (league 0.88). Who runs it: A, B. "
+        "Through 28 and 27 games."
+    )
+    # no carriers in the rotation: the clause is left out
+    assert "Who runs it" not in collision_line(date(2026, 12, 3), "MEM", hits, {})
+    assert " will " not in line.lower()
+
+
+# A pair with a collision in the 2024-25 data (checked against the warehouse):
+# Miami run spot-up 26 times a game above league points per possession and
+# Sacramento allow well above league on it.
+COLLISION_US, COLLISION_THEM = "SAC", "MIA"
+
+
+def test_scouting_tab_flags_an_upcoming_game_that_lines_up(con):
+    script = f"""
+from datetime import date, timedelta
+import pandas as pd
+from dashboard.lib.data import schedule as schedule_data
+real = schedule_data.team_schedule
+day = date.today() + timedelta(days=3)
+schedule_data.team_schedule = lambda season, team: pd.DataFrame(
+    {{"game_date": [day.isoformat()], "opponent": ["{COLLISION_THEM}"], "is_final": [False]}}
+)
+try:
+    from dashboard.views import teams
+    teams.render()
+finally:
+    schedule_data.team_schedule = real
+"""
+    at = AppTest.from_string(script, default_timeout=90)
+    at.session_state["season"] = "2024-25"
+    at.session_state[TEAMS_TAB_KEY] = "Scouting"
+    at.run()
+    assert not at.exception, at.exception
+    pick = next(s for s in at.selectbox if s.label == "Team")
+    team_name = next(n for n in pick.options if "Kings" in n)
+    pick.select(team_name).run()
+    assert not at.exception, at.exception
+    text = _text(at)
+    assert "Coming up: plays that line up against you" in text
+    assert f"vs {COLLISION_THEM} · " in text
+    assert f"{COLLISION_THEM} run it" in text and "points per possession (league" in text
+    assert COLLISION_CAPTION in text
+    assert NO_COLLISIONS not in text
+    lines = [m.value for m in at.markdown if f"vs {COLLISION_THEM} · " in m.value]
+    assert lines
+    for line in lines:
+        # a player can be named "Will ...", so skip the carriers clause
+        wording = re.sub(r"Who runs it: [^.]*\.", "", line)
+        assert " will " not in wording.lower(), wording
+
+
+def test_scouting_tab_says_so_when_no_upcoming_game_lines_up(con):
+    at = _scouting_app("2024-25")  # a finished season has no upcoming games
+    assert NO_COLLISIONS in _text(at)
+    assert "Coming up: plays that line up" not in _text(at)
+    assert "Real threat:" not in _text(at)
 
 
 def test_identity_notes_that_play_types_are_season_totals(con):

@@ -531,3 +531,165 @@ def test_team_level_sentence_with_player_data_keeps_the_no_single_player_wording
 def test_has_players_false_keeps_skill_name_casing():
     text = sc.flag_sentence(sc.TEAM_LEVEL, "BBB", "prrollman", has_players=False)
     assert "P&R roll man" in text
+
+
+# --- game_collisions: observed numbers only -------------------------------
+
+COLLISION_COLS = [
+    "skill",
+    "their_poss_pg",
+    "their_ppp",
+    "league_off_ppp",
+    "our_allowed",
+    "league_def_ppp",
+    "their_games",
+    "our_games",
+]
+
+US, THEM = 1, 2
+
+
+def _vol_row(team_id, side, skill, volume, games, efficiency, group="play_type"):
+    return {
+        "team_id": team_id,
+        "side": side,
+        "skill_group": group,
+        "skill": skill,
+        "volume": volume,
+        "games": games,
+        "efficiency": efficiency,
+    }
+
+
+def _collision_frame(
+    skill="transition",
+    them_volume=600.0,
+    them_ppp=1.0,
+    others_off=0.8,
+    us_allowed=1.0,
+    others_def=0.9,
+):
+    """Four teams. THEM (id 2) runs `skill` 30 games in; US (id 1) has played
+    28. Every other offense row is 300 possessions, so the league numbers are
+    easy to work out: with the defaults league offense is
+    (270 + 600 + 240 + 240) / 1500 = 0.90 and league defense is
+    (1.0 + 0.9 * 3) / 4 = 0.925."""
+    rows = [
+        _vol_row(US, "offense", skill, 300.0, 28, 0.9),
+        _vol_row(THEM, "offense", skill, them_volume, 30, them_ppp),
+        _vol_row(3, "offense", skill, 300.0, 30, others_off),
+        _vol_row(4, "offense", skill, 300.0, 30, others_off),
+        _vol_row(US, "defense", skill, 300.0, 28, us_allowed),
+        _vol_row(THEM, "defense", skill, 300.0, 30, others_def),
+        _vol_row(3, "defense", skill, 300.0, 30, others_def),
+        _vol_row(4, "defense", skill, 300.0, 30, others_def),
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_game_collisions_flags_a_pair_meeting_all_three_conditions():
+    out = sc.game_collisions(_collision_frame(), US, THEM)
+    assert list(out.columns) == COLLISION_COLS
+    assert len(out) == 1
+    r = out.iloc[0]
+    assert r["skill"] == "transition"
+    assert r["their_poss_pg"] == pytest.approx(20.0)
+    assert r["their_ppp"] == pytest.approx(1.0)
+    assert r["league_off_ppp"] == pytest.approx(0.9)
+    assert r["our_allowed"] == pytest.approx(1.0)
+    assert r["league_def_ppp"] == pytest.approx(0.925)
+    assert r["their_games"] == 30
+    assert r["our_games"] == 28
+
+
+def test_collision_constants_are_the_approved_ones():
+    assert sc.COLLISION_MIN_POSS_PG == 12.0
+    assert sc.COLLISION_LEAK_MIN == 0.05
+
+
+def test_game_collisions_needs_twelve_possessions_a_game():
+    # 357 / 30 = 11.9 a game: out. 360 / 30 = 12.0 exactly: in.
+    assert sc.game_collisions(_collision_frame(them_volume=357.0), US, THEM).empty
+    out = sc.game_collisions(_collision_frame(them_volume=360.0), US, THEM)
+    assert out["their_poss_pg"].tolist() == [12.0]
+
+
+def test_game_collisions_needs_their_ppp_at_or_above_league():
+    # League offense is (270 + 570 + 360 + 360) / 1500 = 1.04; they score 0.95.
+    below = _collision_frame(them_ppp=0.95, others_off=1.2)
+    assert sc.game_collisions(below, US, THEM).empty
+    # Equal to the league average counts (>=): one team of equal rows.
+    level = _collision_frame(them_ppp=0.9, others_off=0.9)
+    assert len(sc.game_collisions(level, US, THEM)) == 1
+
+
+def test_game_collisions_needs_us_to_leak_at_least_five_hundredths():
+    # us 0.952 against league (0.952 + 2.7) / 4 = 0.913: only +0.039.
+    assert sc.game_collisions(_collision_frame(us_allowed=0.952), US, THEM).empty
+    # us 0.97 against (0.97 + 2.7) / 4 = 0.9175: +0.0525.
+    assert len(sc.game_collisions(_collision_frame(us_allowed=0.97), US, THEM)) == 1
+
+
+def test_league_offense_is_possession_weighted_not_a_simple_mean():
+    # One heavy team at 1.05 and light ones: the simple mean of the four
+    # offense rows is 0.875, which THEM's 0.95 beats; the possession-weighted
+    # average is 3942 / 3960 = 0.9955, which it does not.
+    rows = [
+        _vol_row(US, "offense", "transition", 300.0, 30, 0.8),
+        _vol_row(THEM, "offense", "transition", 360.0, 30, 0.95),
+        _vol_row(3, "offense", "transition", 3000.0, 30, 1.05),
+        _vol_row(4, "offense", "transition", 300.0, 30, 0.7),
+        _vol_row(US, "defense", "transition", 300.0, 30, 1.2),
+        _vol_row(THEM, "defense", "transition", 300.0, 30, 0.9),
+        _vol_row(3, "defense", "transition", 300.0, 30, 0.9),
+        _vol_row(4, "defense", "transition", 300.0, 30, 0.9),
+    ]
+    assert sc.game_collisions(pd.DataFrame(rows), US, THEM).empty
+
+
+def test_league_defense_is_possession_weighted_not_a_simple_mean():
+    # Allowed 0.96. Simple mean of the four defense rows is 0.89 (+0.05 = 0.94,
+    # which 0.96 clears); weighted it is 3768 / 3900 = 0.9662 (0.96 does not).
+    rows = [
+        _vol_row(US, "offense", "transition", 300.0, 30, 0.9),
+        _vol_row(THEM, "offense", "transition", 600.0, 30, 1.1),
+        _vol_row(3, "offense", "transition", 300.0, 30, 0.9),
+        _vol_row(4, "offense", "transition", 300.0, 30, 0.9),
+        _vol_row(US, "defense", "transition", 300.0, 30, 0.96),
+        _vol_row(THEM, "defense", "transition", 300.0, 30, 0.9),
+        _vol_row(3, "defense", "transition", 3000.0, 30, 1.0),
+        _vol_row(4, "defense", "transition", 300.0, 30, 0.7),
+    ]
+    assert sc.game_collisions(pd.DataFrame(rows), US, THEM).empty
+
+
+def test_game_collisions_is_empty_with_the_columns_when_nothing_lines_up():
+    out = sc.game_collisions(_collision_frame(them_volume=100.0), US, THEM)
+    assert out.empty
+    assert list(out.columns) == COLLISION_COLS
+    # Teams missing from the frame, and an empty frame, are not errors.
+    assert list(sc.game_collisions(_collision_frame(), US, 99).columns) == COLLISION_COLS
+    assert sc.game_collisions(_collision_frame(), 98, THEM).empty
+    empty = sc.game_collisions(pd.DataFrame(columns=list(_collision_frame().columns)), US, THEM)
+    assert empty.empty and list(empty.columns) == COLLISION_COLS
+
+
+def test_game_collisions_looks_at_play_types_only():
+    zone = _collision_frame(skill="mid_range")
+    zone["skill_group"] = "zone"
+    assert sc.game_collisions(zone, US, THEM).empty
+
+
+def test_game_collisions_sorts_by_their_possessions_a_game_descending():
+    frame = pd.concat(
+        [
+            _collision_frame(skill="isolation", them_volume=450.0),  # 15.0 a game
+            _collision_frame(skill="transition", them_volume=600.0),  # 20.0
+            _collision_frame(skill="cut", them_volume=390.0),  # 13.0
+            _collision_frame(skill="spotup", them_volume=300.0),  # 10.0: out
+        ],
+        ignore_index=True,
+    )
+    out = sc.game_collisions(frame, US, THEM)
+    assert out["skill"].tolist() == ["transition", "isolation", "cut"]
+    assert out["their_poss_pg"].tolist() == [20.0, 15.0, 13.0]
