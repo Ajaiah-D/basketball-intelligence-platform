@@ -77,3 +77,12 @@ def test_a_traded_player_has_a_row_per_team(con):
         [SEASON],
     ).fetchone()[0]
     assert n_teams == 2  # CHI then SAC in 2024-25
+
+
+def test_factor_frequency_percentile_matches_efficiency_percentile(con):
+    bad = con.execute(
+        "select count(*) from main_marts.mart_team_style "
+        "where skill_group = 'factor' "
+        "and frequency_pctile is distinct from efficiency_pctile"
+    ).fetchone()[0]
+    assert bad == 0

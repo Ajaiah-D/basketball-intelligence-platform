@@ -109,23 +109,35 @@ directed as (
             else efficiency
         end as efficiency_good
     from all_skills
+),
+
+ranked as (
+    select
+        season, team_id, team_abbreviation, side, skill_group, skill,
+        round(frequency, 2)  as frequency,
+        round(efficiency, 3) as efficiency,
+        case when frequency is null then null else
+            round(100 * (1 - (rank() over (partition by season, side, skill
+                                           order by frequency desc nulls last) - 1)
+                / nullif(count(frequency) over (partition by season, side, skill) - 1, 0)), 1)
+        end as raw_frequency_pctile,
+        case when efficiency_good is null then null else
+            round(100 * (1 - (rank() over (partition by season, side, skill
+                                           order by efficiency_good desc nulls last) - 1)
+                / nullif(count(efficiency_good) over (partition by season, side, skill) - 1, 0)), 1)
+        end as efficiency_pctile,
+        case when efficiency_good is null then null else
+            rank() over (partition by season, side, skill order by efficiency_good desc nulls last)
+        end as efficiency_rank
+    from directed
 )
 
 select
     season, team_id, team_abbreviation, side, skill_group, skill,
-    round(frequency, 2)  as frequency,
-    round(efficiency, 3) as efficiency,
-    case when frequency is null then null else
-        round(100 * (1 - (rank() over (partition by season, side, skill
-                                       order by frequency desc nulls last) - 1)
-            / nullif(count(frequency) over (partition by season, side, skill) - 1, 0)), 1)
-    end as frequency_pctile,
-    case when efficiency_good is null then null else
-        round(100 * (1 - (rank() over (partition by season, side, skill
-                                       order by efficiency_good desc nulls last) - 1)
-            / nullif(count(efficiency_good) over (partition by season, side, skill) - 1, 0)), 1)
-    end as efficiency_pctile,
-    case when efficiency_good is null then null else
-        rank() over (partition by season, side, skill order by efficiency_good desc nulls last)
-    end as efficiency_rank
-from directed
+    frequency, efficiency,
+    -- A factor's frequency is the factor itself, so it is ranked the way its
+    -- quality is (fewer turnovers is better): the two percentiles are equal.
+    case when skill_group = 'factor' then efficiency_pctile
+         else raw_frequency_pctile end as frequency_pctile,
+    efficiency_pctile, efficiency_rank
+from ranked
