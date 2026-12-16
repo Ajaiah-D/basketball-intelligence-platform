@@ -17,6 +17,7 @@ from dashboard.views.teams.scouting import (
     COLLISION_CAPTION,
     FACTOR_NAMES,
     NO_COLLISIONS,
+    UPCOMING_DAYS,
     _upcoming_games,
     collision_line,
 )
@@ -164,12 +165,71 @@ def test_collision_line_shows_the_numbers_that_decided_it():
     line = collision_line(date(2026, 12, 23), "MEM", hits, {"prballhandler": ["A", "B"]})
     assert line == (
         "Dec 23 vs MEM · P&R ball-handler: MEM run it 20.3 times a game at 0.98 points per "
-        "possession (league 0.88); you allow 0.99 (league 0.88). Who runs it: A, B. "
+        "possession (league 0.88); you allow 0.99 (league 0.88, +0.11). Who runs it: A, B. "
         "Through 28 and 27 games."
     )
     # no carriers in the rotation: the clause is left out
     assert "Who runs it" not in collision_line(date(2026, 12, 3), "MEM", hits, {})
     assert " will " not in line.lower()
+
+
+def _one_hit(allowed, league_def):
+    return pd.DataFrame(
+        [
+            {
+                "skill": "spotup",
+                "their_poss_pg": 26.0,
+                "their_ppp": 1.0,
+                "league_off_ppp": 0.95,
+                "our_allowed": allowed,
+                "league_def_ppp": league_def,
+                "their_games": 80,
+                "our_games": 77,
+            }
+        ]
+    )
+
+
+def test_collision_line_prints_the_defensive_gap_from_unrounded_values():
+    # 0.9951 - 0.9449 = 0.0502 passes the 0.05 rule; the rounded 0.99/0.94
+    # shown beside it would only be +0.05 by luck, so the gap is printed.
+    line = collision_line(date(2026, 12, 23), "MIA", _one_hit(0.9951, 0.9449), {})
+    assert "you allow 1.00 (league 0.94, +0.05)." in line
+    # Whatever the rounded numbers look like, a passing row shows +0.05 or more.
+    line = collision_line(date(2026, 12, 23), "MIA", _one_hit(0.9951, 0.9451), {})
+    assert "you allow 1.00 (league 0.95, +0.05)." in line
+    line = collision_line(date(2026, 12, 23), "MIA", _one_hit(0.9, 0.84), {})
+    assert "you allow 0.90 (league 0.84, +0.06)." in line
+
+
+def test_collision_line_prints_each_rows_own_games():
+    line = collision_line(date(2026, 12, 23), "MIA", _one_hit(1.0, 0.9), {})
+    assert line.endswith("Through 80 and 77 games.")
+
+
+def test_collision_texts_come_from_the_constants_and_use_no_grading_words():
+    assert "12+ times a game" in COLLISION_CAPTION
+    assert "at least 0.05 above league" in COLLISION_CAPTION
+    assert "12.0" not in COLLISION_CAPTION
+    assert "separate from the Beware lists, which rank by league percentile" in COLLISION_CAPTION
+    assert f"next {UPCOMING_DAYS} days" in NO_COLLISIONS
+    banned = [
+        "excellent",
+        "good",
+        "great",
+        "elite",
+        "poor",
+        "bad",
+        "strong",
+        "weak",
+        "solid",
+        "terrible",
+        "superb",
+    ]
+    for text in (COLLISION_CAPTION, NO_COLLISIONS):
+        words = re.findall(r"[a-z]+", text.lower())
+        assert not set(banned) & set(words), text
+        assert " will " not in text.lower()
 
 
 # A pair with a collision in the 2024-25 data (checked against the warehouse):

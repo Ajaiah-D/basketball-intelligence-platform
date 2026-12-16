@@ -209,6 +209,10 @@ models:
       - name: ppp
         tests:
           - not_null
+      - name: games_played
+        description: The NBA's own GP for the team, side and play type row.
+        tests:
+          - not_null
 
   - name: stg_team_shot_locations
     description: One row per team, season and side, 2024-25 on.

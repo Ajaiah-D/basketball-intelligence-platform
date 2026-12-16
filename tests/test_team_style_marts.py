@@ -119,3 +119,21 @@ def test_team_style_volume_is_null_for_factors_and_games_is_set_everywhere(con):
         "   or games is null"
     ).fetchone()[0]
     assert bad == 0
+
+
+def test_team_style_play_type_games_are_the_nbas_own_gp(con):
+    # Per-game possessions divide by the games the team appears in for the
+    # play type (raw GP), which can be fewer than its game log count.
+    df = con.execute(
+        "select m.season, m.team_id, m.side, m.skill, m.games, "
+        '       cast(r."GP" as integer) as raw_gp '
+        "from main_marts.mart_team_style m "
+        "join raw.team_play_types r "
+        "  on cast(r.season as varchar) = m.season "
+        ' and cast(r."TEAM_ID" as bigint) = m.team_id '
+        ' and cast(r."SIDE" as varchar) = m.side '
+        ' and lower(cast(r."PLAY_TYPE" as varchar)) = m.skill '
+        "where m.skill_group = 'play_type'"
+    ).df()
+    assert len(df)
+    assert (df["games"] == df["raw_gp"]).all()

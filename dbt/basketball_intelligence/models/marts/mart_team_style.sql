@@ -17,13 +17,16 @@
 --
 -- volume is the season total behind the frequency (possessions for play
 -- types, field goal attempts for zones, null for factors) and games is the
--- team's games played, so volume / games is a per-game rate.
+-- count that volume / games divides by. For play types it is the NBA's own GP
+-- on that team, side and play type row (the games the team appears in for it,
+-- which can be fewer than the games it played); for zones and factors it is
+-- the team's games in the game logs.
 
 with play_types as (
     select season, team_id, team_abbreviation, side,
            'play_type' as skill_group, play_type as skill,
            poss_share as frequency, ppp as efficiency,
-           possessions as volume
+           possessions as volume, games_played
     from {{ ref('stg_team_play_types') }}
 ),
 
@@ -57,7 +60,7 @@ zones as (
         100 * z.fga / nullif(sum(z.fga) over (partition by z.season, z.team_id, z.side), 0)
             as frequency,
         100 * z.fgm / nullif(z.fga, 0) as efficiency,
-        z.fga as volume
+        z.fga as volume, cast(null as integer) as games_played
     from zones_long z
     join team_names n on n.season = z.season and n.team_id = z.team_id
 ),
@@ -76,29 +79,29 @@ factors as (
     select season, team_id, team_abbreviation, 'offense' as side, 'factor' as skill_group,
            'offensive_rebounding' as skill,
            offensive_rebound_pct as frequency, offensive_rebound_pct as efficiency,
-           cast(null as double) as volume
+           cast(null as double) as volume, cast(null as integer) as games_played
     from profile
     union all
     -- The opponent's offensive rebound rate: 100 minus the team's defensive one.
     select season, team_id, team_abbreviation, 'defense', 'factor', 'offensive_rebounding',
            100 - defensive_rebound_pct, 100 - defensive_rebound_pct,
-           cast(null as double)
+           cast(null as double), cast(null as integer)
     from profile
     union all
     select season, team_id, team_abbreviation, 'offense', 'factor', 'turnovers',
-           turnover_pct, turnover_pct, cast(null as double)
+           turnover_pct, turnover_pct, cast(null as double), cast(null as integer)
     from profile
     union all
     select season, team_id, team_abbreviation, 'defense', 'factor', 'turnovers',
-           opp_turnover_pct, opp_turnover_pct, cast(null as double)
+           opp_turnover_pct, opp_turnover_pct, cast(null as double), cast(null as integer)
     from profile
     union all
     select season, team_id, team_abbreviation, 'offense', 'factor', 'free_throws',
-           free_throw_rate, free_throw_rate, cast(null as double)
+           free_throw_rate, free_throw_rate, cast(null as double), cast(null as integer)
     from profile
     union all
     select season, team_id, team_abbreviation, 'defense', 'factor', 'free_throws',
-           opp_free_throw_rate, opp_free_throw_rate, cast(null as double)
+           opp_free_throw_rate, opp_free_throw_rate, cast(null as double), cast(null as integer)
     from profile
 ),
 
@@ -132,7 +135,7 @@ ranked as (
         season, team_id, team_abbreviation, side, skill_group, skill,
         round(frequency, 2)  as frequency,
         round(efficiency, 3) as efficiency,
-        volume,
+        volume, games_played,
         case when frequency is null then null else
             round(100 * (1 - (rank() over (partition by season, side, skill
                                            order by frequency desc nulls last) - 1)
@@ -153,8 +156,9 @@ select
     r.season, r.team_id, r.team_abbreviation, r.side, r.skill_group, r.skill,
     r.frequency, r.efficiency,
     -- volume: season possessions (play types) or field goal attempts (zones);
-    -- null for factors. games: the team's games played that season.
-    r.volume, g.games,
+    -- null for factors. games: the NBA's GP for the play type row, else the
+    -- team's games in the game logs that season.
+    r.volume, coalesce(r.games_played, g.games) as games,
     -- A factor's frequency is the factor itself, so it is ranked the way its
     -- quality is (fewer turnovers is better): the two percentiles are equal.
     case when r.skill_group = 'factor' then r.efficiency_pctile

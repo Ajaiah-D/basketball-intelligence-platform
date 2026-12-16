@@ -602,6 +602,17 @@ def test_game_collisions_flags_a_pair_meeting_all_three_conditions():
     assert r["our_games"] == 28
 
 
+def test_possessions_a_game_use_the_play_type_rows_own_games():
+    # 300 possessions over the 25 games THEM appears in for the play type is
+    # 12.0 a game (in); over a 30-game season it would be 10.0 (out).
+    frame = _collision_frame(them_volume=300.0)
+    frame.loc[(frame["team_id"] == THEM) & (frame["side"] == "offense"), "games"] = 25
+    out = sc.game_collisions(frame, US, THEM)
+    assert out["their_poss_pg"].tolist() == [12.0]
+    assert out["their_games"].tolist() == [25]
+    assert out["our_games"].tolist() == [28]
+
+
 def test_collision_constants_are_the_approved_ones():
     assert sc.COLLISION_MIN_POSS_PG == 12.0
     assert sc.COLLISION_LEAK_MIN == 0.05

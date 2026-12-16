@@ -26,10 +26,14 @@ CAVEAT = (
     "Every flag is a likelihood from season numbers, not a prediction. "
     "Doesn't know who is injured or resting."
 )
-NO_COLLISIONS = "No upcoming game in the next 14 days lines up against you on these numbers."
+NO_COLLISIONS = (
+    f"No upcoming game in the next {UPCOMING_DAYS} days lines up against you on these numbers."
+)
 COLLISION_CAPTION = (
-    "Flagged when they run the play 12+ times a game at or above league points per "
-    "possession, and you allow at least 0.05 above league. Season-to-date numbers."
+    f"Flagged when they run the play {sc.COLLISION_MIN_POSS_PG:g}+ times a game at or above "
+    f"league points per possession, and you allow at least {sc.COLLISION_LEAK_MIN:g} above "
+    "league. Season-to-date numbers. This is separate from the Beware lists, which rank by "
+    "league percentile."
 )
 PLAY_TYPE_NOTE = "Play types are season totals; the NBA publishes no date range for them."
 
@@ -146,7 +150,8 @@ def collision_line(
         text = (
             f"{_name(c.skill)}: {opponent} run it {c.their_poss_pg:.1f} times a game at "
             f"{c.their_ppp:.2f} points per possession (league {c.league_off_ppp:.2f}); "
-            f"you allow {c.our_allowed:.2f} (league {c.league_def_ppp:.2f})."
+            f"you allow {c.our_allowed:.2f} (league {c.league_def_ppp:.2f}, "
+            f"{c.our_allowed - c.league_def_ppp:+.2f})."
         )
         names = who.get(c.skill, [])
         if names:
