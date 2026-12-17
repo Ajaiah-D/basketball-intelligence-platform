@@ -413,3 +413,59 @@ def game_collisions(style: pd.DataFrame, us_id: int, them_id: int) -> pd.DataFra
         .sort_values("their_poss_pg", ascending=False, kind="mergesort")
         .reset_index(drop=True)
     )
+
+
+SLATE_COLUMNS = ["game_id", "attacker", "defender", *COLLISION_COLUMNS]
+
+
+def slate_flags(style: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
+    """Every flagged play type in a set of games, both ways round: the away
+    offense on the home defense, then the home offense on the away defense.
+    games needs game_id, home, away, home_id and away_id; a game whose team
+    has no style rows (or no id yet) is skipped. Same rule as
+    game_collisions."""
+    out = []
+    g: Any  # itertuples() rows: pandas-stubs types each field as any scalar
+    for g in games.itertuples():
+        if pd.isna(g.home_id) or pd.isna(g.away_id):
+            continue
+        sides = (
+            (str(g.away), str(g.home), int(g.away_id), int(g.home_id)),
+            (str(g.home), str(g.away), int(g.home_id), int(g.away_id)),
+        )
+        for attacker, defender, att_id, def_id in sides:
+            hits = game_collisions(style, def_id, att_id)
+            if hits.empty:
+                continue
+            out.append(hits.assign(game_id=g.game_id, attacker=attacker, defender=defender))
+    if not out:
+        return pd.DataFrame(columns=SLATE_COLUMNS)
+    return pd.concat(out, ignore_index=True)[SLATE_COLUMNS]
+
+
+def slate_line(r: Any) -> str:
+    """One flag in a day's list, with the numbers that decided it."""
+    return (
+        f"{r.attacker} {SKILL_NAMES.get(r.skill, r.skill)}: {r.their_poss_pg:.1f} a game at "
+        f"{r.their_ppp:.2f} points per possession (league {r.league_off_ppp:.2f}) · "
+        f"{r.defender} allow {r.our_allowed:.2f} (league {r.league_def_ppp:.2f})"
+    )
+
+
+def threat_summary(shown: pd.DataFrame, latent_names: int = 0) -> str:
+    """The teams that can punish one weakness, grouped by label in the
+    punishers() order, e.g. 'Real threat: DEN, OKC · Star-dependent: MEM'.
+    Latent teams are counted rather than named unless latent_names allows
+    that many names. Empty frame -> 'None right now'."""
+    if shown.empty:
+        return "None right now"
+    parts = []
+    for lab in (REAL, STAR, TEAM_LEVEL, LATENT):
+        names = shown.loc[shown["label"] == lab, "team_abbreviation"].astype(str).tolist()
+        if not names:
+            continue
+        if lab == LATENT and len(names) > latent_names:
+            parts.append(f"{lab}: {len(names)} team{'s' if len(names) != 1 else ''}")
+        else:
+            parts.append(f"{lab}: {', '.join(names)}")
+    return " · ".join(parts)

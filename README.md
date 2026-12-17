@@ -246,8 +246,9 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   (any two team stats across all 30 teams). The roster follows.
   *Scouting* (2024-25 on) shows how a team plays (play-type mix and shot
   diet against the league, and who carries each play type), its strengths,
-  and a Beware list: each weakness, and which teams are likely able to punish
-  it, labelled Real threat, Star-dependent, Latent or Team-level threat from a
+  and a Weaknesses table: each place it ranks in the league's bottom third on
+  defense or ball security, and which teams are likely able to punish it
+  (pick a row for the teams and their players), labelled Real threat, Star-dependent, Latent or Team-level threat from a
   team check (they do it often and well) and a personnel check (capable
   players in their current rotation). It is the one place on the site with
   labels and likelihood sentences, shown beside the numbers behind them.
@@ -266,8 +267,11 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
 - **Schedule**: a month calendar, one cell per day with its game count. A
   day opens as a list: finals with each game's top scorer and an "Open game"
   button that goes to the Games page, or upcoming games with tip-off (Eastern)
-  and the model's pick. Picking a team shows its opponent on each day and its
-  whole season with a running record
+  and the model's pick. From 2024-25, upcoming games also get Scouting flags:
+  a table of the plays that line up in each game on observed numbers (a team
+  runs it 12+ times a game at or above league points per possession, and the
+  other team allows 0.05+ above league on it). Picking a team shows its
+  opponent on each day and its whole season with a running record
 - **Finances**: every team's payroll for a season against that year's salary
   cap, luxury tax and (2023-24 on) apron lines, with an explainer of what the
   lines mean. Each team gets a plain-English summary, its biggest contracts,
@@ -439,7 +443,7 @@ explains why it works this way.
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
 - [x] dbt staging (21 models), intermediate (1) and marts (19), plus salary
-      cap history and team code seeds; 172 dbt tests and 1,240 pytest cases.
+      cap history and team code seeds; 172 dbt tests and 1,276 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
       era the tests check; the 28 tests that need all seasons are marked

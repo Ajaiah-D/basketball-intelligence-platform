@@ -20,6 +20,9 @@ from dashboard.views.teams.scouting import (
     UPCOMING_DAYS,
     _upcoming_games,
     collision_line,
+    detail_table,
+    is_leak,
+    weakness_table,
 )
 
 SCRIPT = """
@@ -41,12 +44,12 @@ def _text(at: AppTest) -> str:
     return " ".join(m.value for m in at.markdown) + " " + " ".join(c.value for c in at.caption)
 
 
-def test_scouting_tab_shows_identity_strengths_and_beware(con):
+def test_scouting_tab_shows_identity_strengths_and_weaknesses(con):
     at = _scouting_app("2024-25")
     text = _text(at)
     assert "Identity" in text
     assert "Strengths" in text
-    assert "Beware" in text
+    assert "Weaknesses" in text
     assert "injured" in text  # the standing caveat
     assert " will " not in text.lower()
 
@@ -74,31 +77,79 @@ def test_scouting_tab_waits_for_a_warehouse_without_the_marts(tmp_path):
 LABELS = ("Real threat", "Star-dependent", "Latent", "Team-level threat")
 
 
-def test_scouting_tab_has_beware_expanders_with_labelled_tables(con):
+LEAK_COLUMNS = ["Weak spot", "Your percentile", "Who can punish it"]
+
+
+def test_scouting_tab_has_one_weaknesses_table_and_no_dropdowns(con):
     at = _scouting_app("2024-25")
-    assert len(at.expander) >= 1
-    assert any("percentile" in e.label for e in at.expander)
+    assert len(at.expander) == 0
     frames = [d.value for d in at.dataframe]
-    labelled = [f for f in frames if "Label" in f.columns]
-    assert any(f["Label"].isin(LABELS).any() for f in labelled)
-    for f in labelled:
-        assert list(f.columns) == ["Team", "Label", "Capable rotation players", "Mismatch", "Why"]
-        # check only the Why column: a player can be named "Will Riley"
-        for sentence in f["Why"]:
-            assert " will " not in f" {sentence} ", sentence
+    summaries = [f for f in frames if list(f.columns) == LEAK_COLUMNS]
+    assert len(summaries) == 1
+    assert not any("Play you lean on" in f.columns for f in frames)
+    for f in summaries:
+        for rank in f.iloc[:, 1]:
+            m = re.fullmatch(r"(\d+)(st|nd|rd|th)", rank)
+            assert m and ordinal(int(m.group(1))) == rank, rank
+    # Nothing picked yet, so no team-by-team table.
+    assert not [f for f in frames if "Label" in f.columns]
 
 
-def test_scouting_tab_expander_titles_use_ordinals(con):
-    at = _scouting_app("2024-25")
-    for e in at.expander:
-        m = re.search(r"\((\d+)(st|nd|rd|th) percentile", e.label)
-        assert m, e.label
-        assert ordinal(int(m.group(1))) == m.group(1) + m.group(2), e.label
-        assert (
-            "relying on it" in e.label
-            or "defending it" in e.label
-            or e.label.startswith("Turnovers: ball security")
-        ), e.label
+def _weak(skill, direction, pctile, shown):
+    return {
+        "skill": skill,
+        "direction": direction,
+        "our_side": "defense" if direction == "their_offense" else "offense",
+        "our_pctile": pctile,
+        "shown": shown,
+    }
+
+
+def _shown(labels):
+    return pd.DataFrame(
+        {
+            "team_abbreviation": [f"T{i}" for i in range(len(labels))],
+            "label": labels,
+            "their_eff_pctile": [90.0 - i for i in range(len(labels))],
+            "capable": [["A Player", "B Player"] for _ in labels],
+        }
+    )
+
+
+def test_weakness_table_names_ball_security_and_summarises_the_threats():
+    leaks = [
+        _weak("transition", "their_offense", 22.6, _shown(["Real threat", "Latent"])),
+        _weak("turnovers", "their_defense", 30.0, _shown([])),
+    ]
+    df = weakness_table(leaks)
+    assert list(df.columns) == LEAK_COLUMNS
+    assert df.values.tolist() == [
+        ["Transition", "23rd", "Real threat: T0 · Latent: 1 team"],
+        ["Ball security", "30th", "None right now"],
+    ]
+
+
+def test_only_leaks_count_not_plays_the_team_leans_on():
+    assert is_leak("their_offense", "transition")
+    assert is_leak("their_defense", "turnovers")
+    assert not is_leak("their_defense", "prrollman")
+    assert not is_leak("their_defense", "corner_three")
+
+
+def test_detail_table_lists_teams_players_and_likelihood_sentences():
+    w = _weak("transition", "their_offense", 22.6, _shown(["Real threat", "Star-dependent"]))
+    df = detail_table(w)
+    assert list(df.columns) == [
+        "Team",
+        "Label",
+        "Their percentile",
+        "Capable rotation players",
+        "Why",
+    ]
+    assert df["Their percentile"].tolist() == ["90th", "89th"]
+    assert df["Capable rotation players"].iloc[0] == "A Player, B Player"
+    for sentence in df["Why"]:
+        assert " will " not in f" {sentence} ", sentence
 
 
 def test_early_season_banner_appears_for_a_young_season(con):
@@ -211,7 +262,9 @@ def test_collision_texts_come_from_the_constants_and_use_no_grading_words():
     assert "12+ times a game" in COLLISION_CAPTION
     assert "at least 0.05 above league" in COLLISION_CAPTION
     assert "12.0" not in COLLISION_CAPTION
-    assert "separate from the Beware lists, which rank by league percentile" in COLLISION_CAPTION
+    assert (
+        "separate from the Weaknesses tables, which rank by league percentile" in COLLISION_CAPTION
+    )
     assert f"next {UPCOMING_DAYS} days" in NO_COLLISIONS
     banned = [
         "excellent",

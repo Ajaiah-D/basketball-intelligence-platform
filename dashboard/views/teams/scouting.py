@@ -1,6 +1,7 @@
 """The Teams page's Scouting tab: one team's identity, strengths and the
-Beware list (its weaknesses and who can likely punish them), and the upcoming
-games whose play types line up against it on observed numbers. Logic lives in
+Weaknesses table (where it leaks, and who can likely punish each leak), and the
+upcoming games whose play types line up against it on observed
+numbers. Logic lives in
 lib/scouting.py; this module only lays it out."""
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ NO_COLLISIONS = (
 COLLISION_CAPTION = (
     f"Flagged when they run the play {sc.COLLISION_MIN_POSS_PG:g}+ times a game at or above "
     f"league points per possession, and you allow at least {sc.COLLISION_LEAK_MIN:g} above "
-    "league. Season-to-date numbers. This is separate from the Beware lists, which rank by "
+    "league. Season-to-date numbers. This is separate from the Weaknesses tables, which rank by "
     "league percentile."
 )
 PLAY_TYPE_NOTE = "Play types are season totals; the NBA publishes no date range for them."
@@ -200,26 +201,21 @@ def _upcoming(
     st.caption(COLLISION_CAPTION)
 
 
-def _title(skill: str, direction: str, our_side: str, pctile: float) -> str:
-    rank = ordinal(round(pctile))
-    if skill == "turnovers" and our_side == "offense":
-        return f"Turnovers: ball security ({rank} percentile)"
-    if direction == "their_offense":
-        return f"{_name(skill)}: defending it ({rank} percentile)"
-    return f"{_name(skill)}: relying on it ({rank} percentile for use)"
-
-
 @st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner=False)
 def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dict[str, Any]]:
-    """Each weakness of the team with the teams that could punish it (the
-    labelled rows, No threat left out). Plain data, so reruns of the page skip
-    the work; path and version are only there to be part of the cache key."""
+    """Each leak of the team with the teams that could punish it (the
+    labelled rows, No threat left out). Plays the team only leans on are left
+    out: the teams that take those away are just the league's top third of
+    defenses, about ten every time. Plain data, so reruns of the page skip the
+    work; path and version are only there to be part of the cache key."""
     style = data.team_style(season)
     skills = data.player_skill(season)
     rot = _rotation(season, path, version)
     out: list[dict[str, Any]] = []
     w: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for w in sc.weaknesses(style, team_id).itertuples():
+        if not is_leak(str(w.direction), str(w.skill)):
+            continue
         p = sc.punishers(style, skills, rot, team_id, pd.Series(w._asdict()))
         out.append(
             {
@@ -233,52 +229,81 @@ def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dic
     return out
 
 
+def is_leak(direction: str, skill: str) -> bool:
+    """A leak: something the team defends badly, or loose ball security (the
+    rest of weaknesses() is plays the team leans on)."""
+    return direction == "their_offense" or skill == "turnovers"
+
+
+def _leak_name(w: dict[str, Any]) -> str:
+    return "Ball security" if w["skill"] == "turnovers" else _name(w["skill"])
+
+
+def weakness_table(leaks: list[dict[str, Any]]) -> pd.DataFrame:
+    """One row per leak, naming the teams that can likely punish it."""
+    return pd.DataFrame(
+        {
+            "Weak spot": [_leak_name(w) for w in leaks],
+            "Your percentile": [ordinal(round(w["our_pctile"])) for w in leaks],
+            "Who can punish it": [sc.threat_summary(w["shown"]) for w in leaks],
+        }
+    )
+
+
+def detail_table(w: dict[str, Any]) -> pd.DataFrame:
+    """Every team that can likely punish one weakness, with its players."""
+    shown = w["shown"]
+    # Their defense against a play type or zone has no player data.
+    has_players = w["skill"] in sc.PERSONNEL_SKILLS[w["direction"]]
+    return pd.DataFrame(
+        {
+            "Team": shown["team_abbreviation"],
+            "Label": shown["label"],
+            "Their percentile": [ordinal(round(v)) for v in shown["their_eff_pctile"]],
+            "Capable rotation players": [", ".join(c) for c in shown["capable"]],
+            "Why": [
+                sc.flag_sentence(str(r.label), str(r.team_abbreviation), w["skill"], has_players)
+                for r in shown.itertuples()
+            ],
+        }
+    )
+
+
+def _picked_row(key: str) -> int | None:
+    state = st.session_state.get(key)
+    rows = getattr(getattr(state, "selection", None), "rows", None) or []
+    return int(rows[0]) if rows else None
+
+
 def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
-    section("Beware", glossary.TERMS["Beware"])
+    section("Weaknesses", "Pick a row to see the teams and players that can punish it.")
     if not (style["team_id"] == team_id).any():
         st.markdown("No scouting rows for this team this season.")
         return
-    weak = _beware_data(season, team_id, str(warehouse_path()), warehouse_version())
-    if not weak:
-        st.markdown("No skill falls in the league's bottom third, and no reliance stands out.")
+    leaks = _beware_data(season, team_id, str(warehouse_path()), warehouse_version())
+    if not leaks:
+        st.markdown("Nothing on defense or ball security falls in the league's bottom third.")
         return
-    for w in weak:
-        shown = w["shown"]
-        title = _title(w["skill"], w["direction"], w["our_side"], w["our_pctile"])
-        # Their defense against a play type or zone has no player data.
-        has_players = w["skill"] in sc.PERSONNEL_SKILLS[w["direction"]]
-        with st.expander(title, expanded=False):
-            if shown.empty:
-                st.markdown("No team looks likely to punish this right now.")
-                continue
-            st.dataframe(
-                pd.DataFrame(
-                    {
-                        "Team": shown["team_abbreviation"],
-                        "Label": shown["label"],
-                        "Capable rotation players": [", ".join(c) for c in shown["capable"]],
-                        "Mismatch": shown["mismatch"],
-                        "Why": [
-                            sc.flag_sentence(
-                                str(r.label), str(r.team_abbreviation), w["skill"], has_players
-                            )
-                            for r in shown.itertuples()
-                        ],
-                    }
-                ),
-                hide_index=True,
-                width="stretch",
-                row_height=ROW_HEIGHT,
-                column_config={
-                    "Mismatch": st.column_config.NumberColumn(
-                        help=(
-                            "How high they rank at it plus how exposed you are. "
-                            "Bigger is a bigger gap."
-                        ),
-                        format="%.0f",
-                    )
-                },
-            )
+    key = f"scout_leaks_{team_id}"
+    st.dataframe(
+        weakness_table(leaks),
+        hide_index=True,
+        width="stretch",
+        row_height=ROW_HEIGHT,
+        on_select="rerun",
+        selection_mode="single-row",
+        key=key,
+    )
+    st.caption(glossary.TERMS["Beware"])
+    i = _picked_row(key)
+    if i is None or i >= len(leaks):
+        return
+    picked = leaks[i]
+    st.markdown(f"**{_leak_name(picked)}: who can punish it**")
+    if picked["shown"].empty:
+        st.markdown("No team looks likely to punish this right now.")
+        return
+    st.dataframe(detail_table(picked), hide_index=True, width="stretch", row_height=ROW_HEIGHT)
 
 
 def render_scouting(season: str, standings: pd.DataFrame) -> None:

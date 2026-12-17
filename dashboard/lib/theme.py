@@ -373,6 +373,15 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
 .st-key-sched_finals {{ gap: .25rem; }}
 .bip-sched-row {{ font-size: .95rem; color: {INK_2}; font-variant-numeric: tabular-nums; }}
 .bip-sched-row b {{ color: {INK}; font-weight: 800; }}
+.st-key-sched_dayview:has(.bip-flags) {{ max-width: 920px; }}
+.bip-flags td {{ vertical-align: middle; white-space: nowrap; }}
+.bip-flags tr.bip-flag-first td {{ border-top: 1px solid {BASELINE}; }}
+.bip-flags .bip-flag-game {{ font-weight: 800; color: {INK}; white-space: nowrap; }}
+.bip-flags .bip-flag-lg {{ color: {MUTED}; font-size: .78rem; margin-left: .35rem; }}
+.bip-flags .bip-flag-gap {{ display: inline-block; margin-left: .4rem; padding: 0 .35rem;
+                            border-radius: {RADIUS}; font-size: .78rem; font-weight: 700;
+                            color: {HOT}; background: {HOT}{TINT_ALPHA};
+                            border: 1px solid {HOT}{TINT_BORDER_ALPHA}; }}
 
 /* ---- Predictions page (views/predictions.py) ----
    One table per day, its date in the first header cell. Fixed column

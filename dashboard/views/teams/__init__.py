@@ -8,7 +8,7 @@ each in its own tab.
   breakdown.py  the player breakdown: the rotation on one area at a time
   league.py     the Team stats tab: every team's ratings and Four Factors;
                 a row click opens that team on the Team tab
-  scouting.py   the Scouting tab: identity, strengths, Beware
+  scouting.py   the Scouting tab: identity, strengths, weaknesses
   standings.py  the Standings tab
   common.py     the tab and team-picker keys, the heading style and the
                 grid row height the tabs share

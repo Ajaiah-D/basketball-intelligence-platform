@@ -383,8 +383,7 @@ TERMS = {
     ),
     "Beware": (
         "Where this team ranks in the league's bottom third on defense or ball "
-        "security, or leans hardest on offense, and which teams are likely able "
-        "to punish it. A Real threat needs both: they do the thing often and well, "
+        "security, and which teams are likely able to punish it. A Real threat needs both: they do the thing often and well, "
         "and their current rotation has players at the 60th percentile or "
         "better at it."
     ),

@@ -483,3 +483,99 @@ def test_the_games_page_opens_a_preset_game_beyond_the_picker_in_a_long_season(
     picker = at.selectbox(key="games_pick")
     assert picker.options[0] == picker.value
     assert len(picker.options) == games_page.PICKER_GAMES + 1
+
+
+def _flag_games():
+    return pd.DataFrame(
+        {
+            "game_id": ["g1", "g2"],
+            "home": ["USA", "AAA"],
+            "away": ["THM", "BBB"],
+            "home_id": [1, 3],
+            "away_id": [2, 4],
+        }
+    )
+
+
+def _flag_style():
+    """THM (2) run transition 20 a game at 1.00, league 0.90; USA (1) allow
+    1.00, league 0.925. Nothing else lines up."""
+    rows = []
+    for team, off_vol, off_games, off_ppp, allowed in (
+        (1, 300.0, 28, 0.9, 1.0),
+        (2, 600.0, 30, 1.0, 0.9),
+        (3, 300.0, 30, 0.8, 0.9),
+        (4, 300.0, 30, 0.8, 0.9),
+    ):
+        for side, vol, games, eff in (
+            ("offense", off_vol, off_games, off_ppp),
+            ("defense", 300.0, off_games, allowed),
+        ):
+            rows.append(
+                {
+                    "team_id": team,
+                    "side": side,
+                    "skill_group": "play_type",
+                    "skill": "transition",
+                    "volume": vol,
+                    "games": games,
+                    "efficiency": eff,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_flag_table_keeps_the_days_order_and_lists_quiet_games():
+    from dashboard.lib import scouting as sc
+
+    flags = sc.slate_flags(_flag_style(), _flag_games())
+    rows, quiet = page.flag_table(flags, _flag_games())
+    assert len(rows) == 1
+    r = rows.iloc[0]
+    assert bool(r["first"])
+    assert "THM @ USA" in r["game"]
+    assert "<b>THM</b> Transition" in r["play"]
+    assert r["runs"] == "20.0"
+    assert r["scores"].startswith("1.00") and "league 0.90" in r["scores"]
+    assert "<b>USA</b> 1.00" in r["allowed"] and "+0.07" in r["allowed"]
+    assert quiet == ["BBB @ AAA"]
+
+
+def test_the_day_view_shows_scouting_flags_as_a_table(monkeypatch):
+    from dashboard.lib.data import scouting as scouting_data
+
+    monkeypatch.setattr(scouting_data, "scouting_available", lambda: True)
+    monkeypatch.setattr(scouting_data, "team_style", lambda season: _flag_style())
+    shown: list[str] = []
+    monkeypatch.setattr(st, "markdown", lambda body, **kw: shown.append(body))
+    monkeypatch.setattr(st, "caption", lambda body, **kw: shown.append(body))
+    page._scouting_flags(_flag_games(), "2026-27")
+    text = "\n".join(shown)
+    assert page.FLAGS_HEAD in text
+    assert 'class="bip-table bip-flags"' in text
+    assert "THM @ USA" in text and "league 0.90" in text
+    assert "No flags: BBB @ AAA" in text
+    assert page.FLAGS_CAPTION in text
+    assert " will " not in text.lower()
+
+
+def test_the_day_view_skips_scouting_flags_before_scouting_seasons(monkeypatch):
+    shown: list[str] = []
+    monkeypatch.setattr(st, "markdown", lambda body, **kw: shown.append(body))
+    page._scouting_flags(_flag_games(), "2023-24")
+    assert shown == []
+
+
+def test_a_day_with_nothing_lining_up_says_so(monkeypatch):
+    from dashboard.lib.data import scouting as scouting_data
+
+    style = _flag_style()
+    style.loc[style["team_id"] == 1, "efficiency"] = 0.5  # USA no longer leaks
+    monkeypatch.setattr(scouting_data, "scouting_available", lambda: True)
+    monkeypatch.setattr(scouting_data, "team_style", lambda season: style)
+    shown: list[str] = []
+    monkeypatch.setattr(st, "markdown", lambda body, **kw: shown.append(body))
+    monkeypatch.setattr(st, "caption", lambda body, **kw: shown.append(body))
+    page._scouting_flags(_flag_games(), "2026-27")
+    assert page.FLAGS_NONE in shown
+    assert not any(s.startswith("No flags:") for s in shown)

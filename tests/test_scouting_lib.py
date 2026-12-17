@@ -704,3 +704,54 @@ def test_game_collisions_sorts_by_their_possessions_a_game_descending():
     out = sc.game_collisions(frame, US, THEM)
     assert out["skill"].tolist() == ["transition", "isolation", "cut"]
     assert out["their_poss_pg"].tolist() == [20.0, 15.0, 13.0]
+
+
+def _day_games(home_id=US, away_id=THEM):
+    return pd.DataFrame(
+        {
+            "game_id": ["g1"],
+            "home": ["USA"],
+            "away": ["THM"],
+            "home_id": [home_id],
+            "away_id": [away_id],
+        }
+    )
+
+
+def test_slate_flags_look_both_ways_and_name_attacker_and_defender():
+    out = sc.slate_flags(_collision_frame(), _day_games())
+    assert list(out.columns) == sc.SLATE_COLUMNS
+    # THEM's offense lines up on US's defense; US run it too rarely the other way.
+    assert out[["game_id", "attacker", "defender", "skill"]].values.tolist() == [
+        ["g1", "THM", "USA", "transition"]
+    ]
+
+
+def test_slate_flags_skip_games_whose_teams_are_not_known_yet():
+    out = sc.slate_flags(_collision_frame(), _day_games(home_id=float("nan")))
+    assert out.empty
+    assert list(out.columns) == sc.SLATE_COLUMNS
+
+
+def test_slate_line_shows_the_numbers_that_decided_it():
+    r = sc.slate_flags(_collision_frame(), _day_games()).iloc[0]
+    line = sc.slate_line(r)
+    assert line == (
+        "THM Transition: 20.0 a game at 1.00 points per possession (league 0.90) · "
+        "USA allow 1.00 (league 0.93)"
+    )
+    assert " will " not in line.lower()
+
+
+def test_threat_summary_groups_by_label_and_counts_latent_teams():
+    shown = pd.DataFrame(
+        {
+            "team_abbreviation": ["DEN", "OKC", "MEM", "LAL", "BOS"],
+            "label": [sc.REAL, sc.REAL, sc.STAR, sc.LATENT, sc.LATENT],
+        }
+    )
+    assert sc.threat_summary(shown) == (
+        "Real threat: DEN, OKC · Star-dependent: MEM · Latent: 2 teams"
+    )
+    assert sc.threat_summary(shown, latent_names=2).endswith("Latent: LAL, BOS")
+    assert sc.threat_summary(shown.iloc[0:0]) == "None right now"
