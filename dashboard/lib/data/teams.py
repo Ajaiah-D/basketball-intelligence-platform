@@ -63,3 +63,17 @@ def team_game_log(team_id: int, season: str) -> pd.DataFrame:
         """,
         (team_id, season),
     )
+
+
+def current_team_ids() -> dict[str, int]:
+    """Abbreviation -> NBA team id for the teams of the latest season in the
+    warehouse (the codes the NBA's logo files are keyed by today)."""
+    df = q(
+        """
+        select team_abbreviation as team, max(team_id) as team_id
+        from main_marts.mart_team_standings
+        where season = (select max(season) from main_marts.mart_team_standings)
+        group by 1
+        """
+    )
+    return {str(t): int(i) for t, i in zip(df["team"], df["team_id"], strict=True)}

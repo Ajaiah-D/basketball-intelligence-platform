@@ -316,6 +316,12 @@ def is_early_season(team_games: int) -> bool:
     return team_games < EARLY_SEASON_GAMES
 
 
+def league_rank(pctile: float, n_teams: int) -> int:
+    """The league rank (1 = best) behind a percentile from mart_team_style,
+    which is 100 * (1 - (rank - 1) / (n - 1)), so this is exact for a team."""
+    return 1 + round((100 - pctile) / 100 * (n_teams - 1))
+
+
 def flag_sentence(lab: str, team: str, skill: str, has_players: bool = True) -> str:
     """One likelihood sentence per label. Never 'will'. has_players False means
     there is no player data for the row (their defense against a play type or

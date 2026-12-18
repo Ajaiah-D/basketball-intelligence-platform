@@ -50,18 +50,43 @@ def best_record_spot(standings: pd.DataFrame) -> str:
     )
 
 
+def _lead_row(player_id: Any, name: str, team: str, value: str) -> str:
+    """A leaders card's first row: the leader's face and the number large in
+    the team's colour, his full name and team under them."""
+    face = media.face_icon(int(player_id), team, 52) if player_id is not None else ""
+    return (
+        f'<div class="bip-lead"><div class="bip-lead-top">{face}'
+        f'<span class="bip-lead-val" style="color:{T.team_color(team)}">{value}</span></div>'
+        f'<div class="bip-lead-name">{name}</div>'
+        f'<div class="bip-lead-team">{media.logo_icon(team, 14)}{team}</div></div>'
+    )
+
+
+def short_name(name: str) -> str:
+    """'Victor Wembanyama' -> 'V. Wembanyama', so ranks 2-5 fit a narrow card."""
+    first, _, rest = str(name).partition(" ")
+    return f"{first[0]}. {rest}" if rest and first else str(name)
+
+
+def _rest_row(i: int, name: str, team: str, value: str) -> str:
+    return (
+        f'<div class="bip-row">{T.rank_badge(i)}'
+        f'<span class="bip-name" title="{name}">{media.logo_icon(team, 16)}{short_name(name)}</span>'
+        f'<span class="bip-val">{value}</span></div>'
+    )
+
+
 def leaders_card(
     title: str, df: pd.DataFrame, stat: str, help: str = "", fmt: str = "{:.1f}"
 ) -> str:
     rows = []
     r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for i, r in enumerate(df.itertuples(), 1):
-        rows.append(
-            f'<div class="bip-row">{T.rank_badge(i)}'
-            f'<span class="bip-name">{r.player}</span>'
-            f'<span class="bip-team" style="color:{T.team_color(r.team)}">{r.team}</span>'
-            f'<span class="bip-val">{fmt.format(getattr(r, stat))}</span></div>'
-        )
+        value = fmt.format(getattr(r, stat))
+        if i == 1:
+            rows.append(_lead_row(getattr(r, "player_id", None), r.player, r.team, value))
+        else:
+            rows.append(_rest_row(i, r.player, r.team, value))
     return T.card_html(title, "".join(rows), help)
 
 
@@ -70,13 +95,12 @@ def adv_leaders_card(title: str, df: pd.DataFrame, stat: str) -> str:
     rows = []
     r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for i, r in enumerate(df.itertuples(), 1):
-        rows.append(
-            f'<div class="bip-row">{T.rank_badge(i)}'
-            f'<span class="bip-name">{r.player_name}</span>'
-            f'<span class="bip-team" style="color:{T.team_color(r.team_abbreviation)}">'
-            f"{r.team_abbreviation}</span>"
-            f'<span class="bip-val">{getattr(r, stat):.1f}</span></div>'
-        )
+        value = f"{getattr(r, stat):.1f}"
+        team = str(r.team_abbreviation)
+        if i == 1:
+            rows.append(_lead_row(getattr(r, "player_id", None), r.player_name, team, value))
+        else:
+            rows.append(_rest_row(i, r.player_name, team, value))
     return T.card_html(title, "".join(rows), glossary.TERMS.get(title, ""))
 
 
@@ -86,7 +110,7 @@ def standings_mini(df: pd.DataFrame) -> str:
     for i, r in enumerate(df.itertuples(), 1):
         rows.append(
             f'<div class="bip-row">{T.rank_badge(i)}'
-            f'<span class="bip-name">{T.team_dot(r.team)}{r.team_name}</span>'
+            f'<span class="bip-name">{media.logo_icon(r.team, 18)}{r.team_name}</span>'
             f'<span class="bip-team">{r.w}-{r.l}</span>'
             f'<span class="bip-val">{r.pct:.3f}</span></div>'
         )

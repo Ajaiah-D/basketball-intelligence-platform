@@ -6,6 +6,7 @@ lib/scouting.py; this module only lays it out."""
 
 from __future__ import annotations
 
+import html
 from datetime import date, timedelta
 from typing import Any
 
@@ -37,6 +38,10 @@ COLLISION_CAPTION = (
     "league percentile."
 )
 PLAY_TYPE_NOTE = "Play types are season totals; the NBA publishes no date range for them."
+PCTILE_KEY = (
+    "How to read a percentile: 100 is the top of the league, 50 the middle, 0 the bottom. "
+    "The 83rd percentile beats 83% of teams, about 6th of 30. The line in each bar marks the middle."
+)
 
 # What a factor is called in Strengths, by side: on defense "turnovers" means
 # forcing them, and the rebound and free-throw factors mean limiting them.
@@ -90,9 +95,9 @@ def _identity(
                 "Play type" if g == "play_type" else "Shot zone" for g in mine["skill_group"]
             ],
             "Share %": mine["frequency"].round(1).values,
-            "League %": league.reindex(mine.index).round(1).values,
+            "League avg %": league.reindex(mine.index).round(1).values,
             "Rank by use": mine["frequency_pctile"].values,
-            "Who carries it": [", ".join(who.get(s, [])) for s in mine.index],
+            "Runs it most": [", ".join(who.get(s, [])) for s in mine.index],
         }
     ).sort_values("Share %", ascending=False)
     st.dataframe(
@@ -101,27 +106,54 @@ def _identity(
         width="stretch",
         row_height=ROW_HEIGHT,
         column_config={
-            "Rank by use": st.column_config.NumberColumn(
-                "Use percentile", help="100 = uses it the most in the league", format="%.0f"
-            )
+            "Share %": st.column_config.NumberColumn(
+                help="Share of this team's possessions (play types) or shots (zones)."
+            ),
+            "League avg %": st.column_config.NumberColumn(
+                help="The same share averaged over all 30 teams."
+            ),
+            "Rank by use": st.column_config.ProgressColumn(
+                "How much they use it",
+                help="Use percentile: 100 = uses it the most in the league, 50 = league middle.",
+                format="%.0f",
+                min_value=0,
+                max_value=100,
+            ),
         },
     )
     st.caption(PLAY_TYPE_NOTE)
 
 
+def pctile_bar(name: str, pctile: float, n_teams: int) -> str:
+    """One labelled bar: the name, a bar filled to the percentile with a tick
+    at the league middle, and "83rd pct · 6th of 30"."""
+    p = max(0.0, min(100.0, float(pctile)))
+    rank = sc.league_rank(p, n_teams)
+    return (
+        f'<div class="bip-pct"><span>{html.escape(name)}</span>'
+        f'<span class="bip-pct-num"><b>{ordinal(round(p))}</b> pct · {ordinal(rank)} of {n_teams}'
+        "</span>"
+        f'<span class="bip-pct-track"><span class="bip-pct-fill" style="width:{p:.0f}%"></span>'
+        '<span class="bip-pct-mid"></span></span></div>'
+    )
+
+
 def _strengths(style: pd.DataFrame, team_id: int) -> None:
     section("Strengths", "The team's best skills by league percentile.")
+    n_teams = int(style["team_id"].nunique())
     cols = st.columns(2)
     for col, side, title in (
         (cols[0], "offense", "On offense"),
         (cols[1], "defense", "On defense"),
     ):
         top = sc.strengths(style, team_id, side)
-        col.markdown(f"**{title}**")
+        rows = [f"<b>{title}</b>"]
         r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
         for r in top.itertuples():
             shown = FACTOR_NAMES.get((side, r.skill), _name(r.skill))
-            col.markdown(f"- {shown}: {ordinal(round(r.efficiency_pctile))} percentile")
+            rows.append(pctile_bar(shown, r.efficiency_pctile, n_teams))
+        col.markdown("".join(rows), unsafe_allow_html=True)
+    st.caption(PCTILE_KEY)
 
 
 def _upcoming_games(season: str, team: str, today: date | None = None) -> list[tuple[date, str]]:
@@ -239,15 +271,27 @@ def _leak_name(w: dict[str, Any]) -> str:
     return "Ball security" if w["skill"] == "turnovers" else _name(w["skill"])
 
 
-def weakness_table(leaks: list[dict[str, Any]]) -> pd.DataFrame:
-    """One row per leak, naming the teams that can likely punish it."""
+def weakness_table(leaks: list[dict[str, Any]], n_teams: int) -> pd.DataFrame:
+    """One row per leak, naming the teams that can likely punish it. The
+    percentile stays a number so the grid can draw it as a bar."""
     return pd.DataFrame(
         {
             "Weak spot": [_leak_name(w) for w in leaks],
-            "Your percentile": [ordinal(round(w["our_pctile"])) for w in leaks],
+            "Your percentile": [round(w["our_pctile"]) for w in leaks],
+            "League rank": [
+                f"{ordinal(sc.league_rank(w['our_pctile'], n_teams))} of {n_teams}" for w in leaks
+            ],
             "Who can punish it": [sc.threat_summary(w["shown"]) for w in leaks],
         }
     )
+
+
+PCTILE_BAR = st.column_config.ProgressColumn(
+    help="100 = best in the league, 50 = middle, 0 = worst.",
+    format="%.0f",
+    min_value=0,
+    max_value=100,
+)
 
 
 def detail_table(w: dict[str, Any]) -> pd.DataFrame:
@@ -259,7 +303,7 @@ def detail_table(w: dict[str, Any]) -> pd.DataFrame:
         {
             "Team": shown["team_abbreviation"],
             "Label": shown["label"],
-            "Their percentile": [ordinal(round(v)) for v in shown["their_eff_pctile"]],
+            "Their percentile": [round(v) for v in shown["their_eff_pctile"]],
             "Capable rotation players": [", ".join(c) for c in shown["capable"]],
             "Why": [
                 sc.flag_sentence(str(r.label), str(r.team_abbreviation), w["skill"], has_players)
@@ -269,14 +313,8 @@ def detail_table(w: dict[str, Any]) -> pd.DataFrame:
     )
 
 
-def _picked_row(key: str) -> int | None:
-    state = st.session_state.get(key)
-    rows = getattr(getattr(state, "selection", None), "rows", None) or []
-    return int(rows[0]) if rows else None
-
-
 def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
-    section("Weaknesses", "Pick a row to see the teams and players that can punish it.")
+    section("Weaknesses", "Pick a weak spot below the table to see who can punish it.")
     if not (style["team_id"] == team_id).any():
         st.markdown("No scouting rows for this team this season.")
         return
@@ -284,26 +322,30 @@ def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
     if not leaks:
         st.markdown("Nothing on defense or ball security falls in the league's bottom third.")
         return
-    key = f"scout_leaks_{team_id}"
+    n_teams = int(style["team_id"].nunique())
     st.dataframe(
-        weakness_table(leaks),
+        weakness_table(leaks, n_teams),
         hide_index=True,
         width="stretch",
         row_height=ROW_HEIGHT,
-        on_select="rerun",
-        selection_mode="single-row",
-        key=key,
+        column_config={"Your percentile": PCTILE_BAR},
     )
     st.caption(glossary.TERMS["Beware"])
-    i = _picked_row(key)
-    if i is None or i >= len(leaks):
+    names = [_leak_name(w) for w in leaks]
+    pick = st.pills("See who can punish", names, key=f"scout_leak_pick_{team_id}")
+    if pick is None:
         return
-    picked = leaks[i]
-    st.markdown(f"**{_leak_name(picked)}: who can punish it**")
+    picked = leaks[names.index(pick)]
     if picked["shown"].empty:
         st.markdown("No team looks likely to punish this right now.")
         return
-    st.dataframe(detail_table(picked), hide_index=True, width="stretch", row_height=ROW_HEIGHT)
+    st.dataframe(
+        detail_table(picked),
+        hide_index=True,
+        width="stretch",
+        row_height=ROW_HEIGHT,
+        column_config={"Their percentile": PCTILE_BAR},
+    )
 
 
 def render_scouting(season: str, standings: pd.DataFrame) -> None:

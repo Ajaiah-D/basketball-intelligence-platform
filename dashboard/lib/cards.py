@@ -1,7 +1,7 @@
 """HTML cards shared by more than one page. A view must not import another
 view, so a card that two pages draw lives here."""
 
-from . import theme as T
+from . import media
 
 
 def game_card(r) -> str:
@@ -13,9 +13,9 @@ def game_card(r) -> str:
     return (
         f'<div class="bip-game">'
         f'<div class="bip-game-date">{r.game_date:%a, %b %d}</div>'
-        f'<div class="bip-game-line"><span class="tm{aw}">{T.team_dot(r.away)}{r.away}</span>'
+        f'<div class="bip-game-line"><span class="tm{aw}">{media.logo_icon(r.away, 20)}{r.away}</span>'
         f'<span class="sc{aw}">{r.away_pts}</span></div>'
-        f'<div class="bip-game-line"><span class="tm{hw}">{T.team_dot(r.home)}{r.home}</span>'
+        f'<div class="bip-game-line"><span class="tm{hw}">{media.logo_icon(r.home, 20)}{r.home}</span>'
         f'<span class="sc{hw}">{r.home_pts}</span></div>'
         f"</div>"
     )

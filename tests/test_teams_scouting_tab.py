@@ -12,6 +12,7 @@ from streamlit.testing.v1 import AppTest
 from core.fmt import ordinal
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule as schedule_data
+from dashboard.lib.scouting import league_rank
 from dashboard.views.teams.common import TEAMS_TAB_KEY
 from dashboard.views.teams.scouting import (
     COLLISION_CAPTION,
@@ -22,6 +23,7 @@ from dashboard.views.teams.scouting import (
     collision_line,
     detail_table,
     is_leak,
+    pctile_bar,
     weakness_table,
 )
 
@@ -77,7 +79,7 @@ def test_scouting_tab_waits_for_a_warehouse_without_the_marts(tmp_path):
 LABELS = ("Real threat", "Star-dependent", "Latent", "Team-level threat")
 
 
-LEAK_COLUMNS = ["Weak spot", "Your percentile", "Who can punish it"]
+LEAK_COLUMNS = ["Weak spot", "Your percentile", "League rank", "Who can punish it"]
 
 
 def test_scouting_tab_has_one_weaknesses_table_and_no_dropdowns(con):
@@ -88,9 +90,10 @@ def test_scouting_tab_has_one_weaknesses_table_and_no_dropdowns(con):
     assert len(summaries) == 1
     assert not any("Play you lean on" in f.columns for f in frames)
     for f in summaries:
-        for rank in f.iloc[:, 1]:
-            m = re.fullmatch(r"(\d+)(st|nd|rd|th)", rank)
-            assert m and ordinal(int(m.group(1))) == rank, rank
+        for pct, rank in zip(f["Your percentile"], f["League rank"], strict=True):
+            assert 0 <= pct <= 100, pct
+            m = re.fullmatch(r"(\d+)(st|nd|rd|th) of 30", rank)
+            assert m and ordinal(int(m.group(1))) + " of 30" == rank, rank
     # Nothing picked yet, so no team-by-team table.
     assert not [f for f in frames if "Label" in f.columns]
 
@@ -121,12 +124,39 @@ def test_weakness_table_names_ball_security_and_summarises_the_threats():
         _weak("transition", "their_offense", 22.6, _shown(["Real threat", "Latent"])),
         _weak("turnovers", "their_defense", 30.0, _shown([])),
     ]
-    df = weakness_table(leaks)
+    df = weakness_table(leaks, 30)
     assert list(df.columns) == LEAK_COLUMNS
     assert df.values.tolist() == [
-        ["Transition", "23rd", "Real threat: T0 · Latent: 1 team"],
-        ["Ball security", "30th", "None right now"],
+        ["Transition", 23, "23rd of 30", "Real threat: T0 · Latent: 1 team"],
+        ["Ball security", 30, "21st of 30", "None right now"],
     ]
+
+
+def test_league_rank_turns_a_percentile_back_into_a_place_in_the_league():
+    assert league_rank(100, 30) == 1
+    assert league_rank(0, 30) == 30
+    assert league_rank(83, 30) == 6  # the example in the on-page key
+    # Every rank survives the round trip through the mart's formula.
+    for rank in range(1, 31):
+        assert league_rank(100 * (1 - (rank - 1) / 29), 30) == rank
+
+
+def test_pctile_bar_fills_to_the_percentile_and_names_the_rank():
+    bar = pctile_bar("Transition <D>", 83.0, 30)
+    assert "width:83%" in bar
+    assert "<b>83rd</b> pct · 6th of 30" in bar
+    assert "Transition &lt;D&gt;" in bar  # names are escaped
+
+
+def test_picking_a_weak_spot_shows_who_can_punish_it_without_checkboxes(con):
+    at = _scouting_app("2024-25")
+    picks = [b for b in at.button_group if str(b.key).startswith("scout_leak_pick_")]
+    assert len(picks) == 1
+    picks[0].set_value(picks[0].options[0]).run()
+    assert not at.exception, at.exception
+    detail = [d.value for d in at.dataframe if "Label" in d.value.columns]
+    nobody = any("No team looks likely" in m.value for m in at.markdown)
+    assert len(detail) == 1 or nobody
 
 
 def test_only_leaks_count_not_plays_the_team_leans_on():
@@ -146,7 +176,7 @@ def test_detail_table_lists_teams_players_and_likelihood_sentences():
         "Capable rotation players",
         "Why",
     ]
-    assert df["Their percentile"].tolist() == ["90th", "89th"]
+    assert df["Their percentile"].tolist() == [90, 89]
     assert df["Capable rotation players"].iloc[0] == "A Player, B Player"
     for sentence in df["Why"]:
         assert " will " not in f" {sentence} ", sentence
@@ -350,7 +380,19 @@ def test_strengths_name_factors_by_side(con):
         ("defense", "free_throws"): "Limiting free throws",
     }
     at = _scouting_app("2024-25")
-    bullets = [line for m in at.markdown for line in m.value.splitlines() if line.startswith("- ")]
-    assert bullets
+    names = [
+        n for m in at.markdown for n in re.findall(r'class="bip-pct"><span>(.*?)</span>', m.value)
+    ]
+    assert names
     # turnovers is renamed on both sides, so the bare name never shows
-    assert not any(b.startswith("- Turnovers:") for b in bullets), bullets
+    assert "Turnovers" not in names, names
+    assert any("How to read a percentile" in c.value for c in at.caption)
+
+
+def test_identity_names_who_runs_each_play_most(con):
+    at = _scouting_app("2024-25")
+    frames = [d.value for d in at.dataframe]
+    identity = [f for f in frames if "Runs it most" in f.columns]
+    assert len(identity) == 1
+    assert "League avg %" in identity[0].columns
+    assert not any("Who carries it" in f.columns for f in frames)

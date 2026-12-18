@@ -245,10 +245,10 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   [ADR 0006](docs/adr/0006-known-limitations.md)) and *Compare two stats*
   (any two team stats across all 30 teams). The roster follows.
   *Scouting* (2024-25 on) shows how a team plays (play-type mix and shot
-  diet against the league, and who carries each play type), its strengths,
+  diet against the league, and who runs each play type most), its strengths,
   and a Weaknesses table: each place it ranks in the league's bottom third on
   defense or ball security, and which teams are likely able to punish it
-  (pick a row for the teams and their players), labelled Real threat, Star-dependent, Latent or Team-level threat from a
+  (pick a weak spot to see the teams and their players), labelled Real threat, Star-dependent, Latent or Team-level threat from a
   team check (they do it often and well) and a personnel check (capable
   players in their current rotation). It is the one place on the site with
   labels and likelihood sentences, shown beside the numbers behind them.

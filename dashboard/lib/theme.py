@@ -1,8 +1,8 @@
 """Design tokens and global CSS. A dark theme on a mid-tone slate, not black:
 the page, cards and tables sit a few steps apart so the eye can tell them
-apart without a bright border. Two accents with separate jobs: BRAND (orange)
-is for UI chrome (section bars, chips, hover and focus), ACCENT (SERIES[0],
-blue) is for data. Chart palette values are the validated dark-mode steps
+apart without a bright border. One UI accent: BRAND (orange) for all chrome
+(section bars, KPI edges, chips, tabs, hover and focus). ACCENT (SERIES[0],
+blue) is kept for chart data and links only; team colours carry the rest. Chart palette values are the validated dark-mode steps
 from the dataviz reference palette. Team colors are brand-adjacent hues tuned
 for legibility on the dark surface (identity accents on UI chrome, not chart
 series colors)."""
@@ -66,18 +66,24 @@ RADIUS = "2px"  # sharp, not rounded - the site-wide corner radius for every
 # same value via [theme] baseRadius/buttonRadius in
 # .streamlit/config.toml, so nothing looks half-rounded)
 
-FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+FONT = '"Inter", system-ui, -apple-system, "Segoe UI", sans-serif'
+# Headings and the big numbers: a condensed sports display face.
+DISPLAY_FONT = '"Barlow Condensed", "Arial Narrow", system-ui, sans-serif'
+FONTS_URL = (
+    "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800"
+    "&family=Barlow+Condensed:wght@600;700;800&display=swap"
+)
 
 
 def team_color(abbr: str) -> str:
     """The team's identity colour from the team_codes seed: one recognizable
     colour per franchise, historical codes included, brightened where the
-    true primary is too dark to read on the dark surface. ACCENT for a code
+    true primary is too dark to read on the dark surface. NEUTRAL for a code
     the seed doesn't know."""
     try:
         return teams.color(abbr)
     except KeyError:
-        return ACCENT
+        return NEUTRAL
 
 
 def rgba(hex_color: str, alpha: float) -> str:
@@ -98,12 +104,13 @@ def team_dot(abbr: str, size: int = 9) -> str:
 
 CSS = f"""
 <style>
+@import url('{FONTS_URL}');
 /* ---- global chrome ---- */
 #MainMenu, footer {{ visibility: hidden; }}
 [data-testid="stHeader"] {{ background: transparent; }}
 .stApp {{
   background:
-    radial-gradient(1100px 520px at 15% -12%, {rgba(ACCENT, 0.10)}, transparent 60%),
+    radial-gradient(1100px 520px at 15% -12%, {rgba(INK, 0.045)}, transparent 60%),
     radial-gradient(900px 440px at 95% -8%, {rgba(BRAND, 0.08)}, transparent 55%),
     {PAGE};
 }}
@@ -114,8 +121,14 @@ CSS = f"""
 .block-container {{ padding-top: 1.2rem; padding-bottom: 5rem;
                     max-width: min(94vw, 1780px); }}
 html, body, [class*="css"] {{ font-family: {FONT}; }}
-h1, h2, h3 {{ font-weight: 800; letter-spacing: -0.02em; }}
-h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
+h1, h2, h3, h4 {{ font-family: {DISPLAY_FONT}; letter-spacing: .005em; }}
+h1, h2, h3 {{ font-weight: 800; }}
+h2 {{ font-size: 2.3rem; text-transform: uppercase; }}
+h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
+/* the big numbers and titles drawn by this file's own cards */
+.bip-hero-title, .bip-kpi-value, .bip-val, .bip-hero-spot .val, .bip-pc-val,
+.bip-box-head .sc, .bip-game-line .sc, .bip-lead-val {{
+  font-family: {DISPLAY_FONT}; letter-spacing: .01em; }}
 /* accent bar before section headers (the h4 "#### ..." markdown blocks) */
 [data-testid="stMarkdownContainer"] h4::before {{
   content: ""; display: inline-block; width: 4px; height: .95em;
@@ -137,29 +150,30 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
   margin-bottom: 1rem;
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
 }}
-.bip-hero-title {{ font-size: 1.9rem; font-weight: 800; letter-spacing: -0.03em;
+.bip-hero-title {{ font-size: 2.5rem; font-weight: 800; text-transform: uppercase;
                    color: {INK}; line-height: 1.15; }}
 .bip-hero-sub {{ font-size: .85rem; color: {INK_2}; margin-top: .3rem; }}
 .bip-hero-spot {{ display: flex; align-items: center; gap: .8rem; text-align: right; }}
 .bip-hero-spot .lbl {{ font-size: .68rem; text-transform: uppercase; letter-spacing: .08em;
                        color: {MUTED}; font-weight: 700; }}
 .bip-hero-spot .name {{ font-size: 1.05rem; font-weight: 800; color: {INK}; }}
-.bip-hero-spot .val {{ font-size: 1.35rem; font-weight: 800; color: {ACCENT};
+.bip-hero-spot .val {{ font-size: 1.35rem; font-weight: 800; color: {BRAND};
                        font-variant-numeric: tabular-nums; }}
 
 /* ---- cards ---- */
+/* No outline: a card is set apart by its shade and the space around it. */
 .bip-card {{
   background: {SURFACE};
-  border: 1px solid {BORDER};
+  border: 1px solid transparent;
   border-radius: {RADIUS};
-  padding: 1rem 1.25rem;
-  margin-bottom: 0.75rem;
+  padding: 1.1rem 1.3rem;
+  margin-bottom: 1rem;
   transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
 }}
 .bip-card:hover {{
   transform: translateY(-2px);
-  border-color: {BRAND};
-  box-shadow: 0 6px 24px rgba(0,0,0,.35);
+  border-color: {rgba(INK, 0.12)};
+  box-shadow: 0 8px 28px rgba(0,0,0,.35);
 }}
 .bip-card h4 {{
   margin: 0 0 .5rem 0; font-size: .78rem; font-weight: 700;
@@ -168,7 +182,7 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
 .bip-card h4::before {{ content: none; }}
 
 /* ---- KPI tiles ---- */
-.bip-kpi {{ border-left: 3px solid {ACCENT}; }}
+.bip-kpi {{ border-left: 3px solid {BRAND}; container-type: inline-size; }}
 /* The label and its note share a line while both fit; in a narrow tile the
    note wraps under the label instead of squeezing it (it used to break
    "PLAY-BY-PLAY GAMES" into four lines and push the note out of the box). */
@@ -179,7 +193,10 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
 .bip-kpi-label > span:first-child {{ flex: 1 1 auto; min-width: 0; }}
 .bip-kpi-note  {{ text-transform: none; letter-spacing: 0; font-weight: 500;
                   color: {MUTED}; flex: 0 1 auto; min-width: 0; }}
-.bip-kpi-value {{ font-size: 1.85rem; font-weight: 800; color: {INK}; line-height: 1.2;
+/* Sized by the tile's own width (cqi) and never wrapped: six tiles across
+   the Team page left about 80px each, and a fixed 2.4rem broke "117.7"
+   and "$196.1M" in two. */
+.bip-kpi-value {{ font-size: clamp(1.25rem, 28cqi, 2.4rem); white-space: nowrap; font-weight: 700; color: {INK}; line-height: 1.2;
                   font-variant-numeric: tabular-nums; }}
 .bip-kpi-sub   {{ font-size: .75rem; color: {INK_2}; }}
 /* Equal-height KPI rows. Streamlit already stretches each column to the
@@ -245,7 +262,7 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .bip-team {{ flex: none; color: {MUTED}; font-size: .72rem; font-weight: 700; }}
 /* flex: none, so a narrow card shortens the name, never the number. */
-.bip-val  {{ flex: none; font-weight: 800; font-size: .95rem; color: {INK}; font-variant-numeric: tabular-nums; }}
+.bip-val  {{ flex: none; font-weight: 700; font-size: 1.15rem; color: {INK}; font-variant-numeric: tabular-nums; }}
 
 /* Leader cards wrap two by two instead of squeezing. Four across beside an
    open sidebar on a laptop-width window left each card about 100px wide:
@@ -277,6 +294,33 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
   .bip-team {{ display: none; }}
 }}
 
+/* ---- team band (team_band): a Team or Player page's header, tinted in the
+   team's colour from the left and fading into the card surface ---- */
+.bip-band {{ display: flex; align-items: center; gap: 16px; padding: 1rem 1.3rem;
+             margin: .4rem 0 1rem; border-radius: {RADIUS}; border-left: 4px solid; }}
+.bip-band-title {{ font-family: {DISPLAY_FONT}; font-size: 2.2rem; font-weight: 800;
+                   text-transform: uppercase; line-height: 1.05; color: {INK}; }}
+.bip-band-sub {{ font-size: .85rem; color: {INK_2}; margin-top: .3rem; }}
+
+/* ---- logos and faces (media.logo_icon, media.face_icon) ---- */
+.bip-logo {{ display: inline-block; flex: none; vertical-align: -0.2em; margin-right: 7px;
+             background: center / contain no-repeat; }}
+.bip-face {{ display: inline-block; flex: none; border-radius: 50%; border: 2px solid;
+             background-position: center 12%; background-size: 135%;
+             background-repeat: no-repeat; }}
+/* a leaders card's first row: face and the number large on top, the full
+   name and team under them, so a narrow card never cuts the leader's name */
+.bip-lead {{ padding: .1rem 0 .7rem; margin-bottom: .2rem;
+             border-bottom: 1px solid {rgba(INK, 0.08)}; }}
+.bip-lead-top {{ display: flex; align-items: center; justify-content: space-between;
+                 gap: .5rem; }}
+.bip-lead-name {{ margin-top: .45rem; font-weight: 700; font-size: .95rem; color: {INK};
+                  line-height: 1.25; }}
+.bip-lead-team {{ display: flex; align-items: center; font-size: .72rem; font-weight: 700;
+                  color: {MUTED}; margin-top: .1rem; }}
+.bip-lead-val {{ flex: none; font-size: 2.5rem; font-weight: 800; line-height: 1;
+                 font-variant-numeric: tabular-nums; }}
+
 /* ---- chips / dots ---- */
 .bip-chip {{ display: inline-block; padding: 3px 12px; border-radius: {RADIUS};
              background: {rgba(BRAND, 0.16)}; color: {BRAND};
@@ -288,17 +332,19 @@ h4 {{ font-weight: 700; letter-spacing: -0.01em; }}
 
 /* ---- score cards ---- */
 .bip-game {{ background: {SURFACE};
-             border: 1px solid {BORDER}; border-radius: {RADIUS};
-             padding: .7rem .9rem; margin-bottom: .6rem;
+             border: 1px solid transparent; border-radius: {RADIUS};
+             padding: .8rem 1rem; margin-bottom: .8rem;
              transition: transform .15s ease, border-color .15s ease; }}
-.bip-game:hover {{ transform: translateY(-2px); border-color: {BRAND}; }}
+.bip-game:hover {{ transform: translateY(-2px); border-color: {rgba(INK, 0.12)}; }}
 .bip-game-date {{ font-size: .68rem; color: {MUTED}; text-transform: uppercase;
                   letter-spacing: .06em; margin-bottom: .35rem; font-weight: 700; }}
 .bip-game-line {{ display: flex; justify-content: space-between; align-items: center;
                   padding: .12rem 0; font-size: .95rem; }}
 .bip-game-line .tm {{ font-weight: 600; color: {INK_2}; }}
+/* the losing side fades, so the result reads at a glance */
+.bip-game-line .tm:not(.winner), .bip-game-line .sc:not(.winner) {{ opacity: .5; }}
 .bip-game-line .tm.winner {{ color: {INK}; font-weight: 800; }}
-.bip-game-line .sc {{ font-weight: 700; font-variant-numeric: tabular-nums; color: {INK_2}; }}
+.bip-game-line .sc {{ font-weight: 700; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: {INK_2}; }}
 .bip-game-line .sc.winner {{ color: {INK}; font-weight: 800; }}
 
 /* ---- standings table ---- */
@@ -373,6 +419,16 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
 .st-key-sched_finals {{ gap: .25rem; }}
 .bip-sched-row {{ font-size: .95rem; color: {INK_2}; font-variant-numeric: tabular-nums; }}
 .bip-sched-row b {{ color: {INK}; font-weight: 800; }}
+.bip-pct {{ display: grid; grid-template-columns: 1fr auto; column-gap: .6rem; row-gap: .3rem;
+            align-items: baseline; margin: .55rem 0 .7rem; font-size: .9rem; max-width: 420px; }}
+.bip-pct-track {{ grid-column: 1 / -1; }}
+.bip-pct-track {{ height: 8px; border-radius: 4px; background: {rgba(INK, 0.10)};
+                  position: relative; overflow: hidden; }}
+.bip-pct-fill {{ position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: {BRAND}; }}
+.bip-pct-mid {{ position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px;
+                background: {rgba(INK, 0.35)}; }}
+.bip-pct-num {{ white-space: nowrap; color: {MUTED}; font-size: .82rem; }}
+.bip-pct-num b {{ color: {INK}; }}
 .st-key-sched_dayview:has(.bip-flags) {{ max-width: 920px; }}
 .bip-flags td {{ vertical-align: middle; white-space: nowrap; }}
 .bip-flags tr.bip-flag-first td {{ border-top: 1px solid {BASELINE}; }}
@@ -494,7 +550,7 @@ def card(st, title: str, body_html: str, help: str = "") -> None:
 
 
 def kpi(
-    label: str, value: str, sub: str = "", accent: str = ACCENT, note: str = "", help: str = ""
+    label: str, value: str, sub: str = "", accent: str = BRAND, note: str = "", help: str = ""
 ) -> str:
     # `note` is a short qualifier on the label's own line (keeps the card the
     # same height as its neighbours); `sub` adds a line under the value;
@@ -520,4 +576,15 @@ def chip(text: str, color: str = BRAND) -> str:
     return (
         f'<span class="bip-chip" style="background:{color}{TINT_ALPHA};'
         f'border-color:{color}{TINT_BORDER_ALPHA};color:{color}">{text}</span>'
+    )
+
+
+def team_band(abbr: str, inner_html: str) -> str:
+    """A page header band in the team's colour: strongest at the left edge,
+    fading into the card surface."""
+    c = team_color(abbr)
+    return (
+        f'<div class="bip-band" style="border-left-color:{c};'
+        f'background:linear-gradient(90deg, {rgba(c, 0.34)}, {rgba(c, 0.10)} 55%, {SURFACE})">'
+        f"{inner_html}</div>"
     )

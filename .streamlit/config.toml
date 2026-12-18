@@ -7,7 +7,11 @@ primaryColor = "#f08a3c"
 backgroundColor = "#1d232c"
 secondaryBackgroundColor = "#262d38"
 textColor = "#f1f4f8"
-font = "sans serif"
+# Inter for text, Barlow Condensed for headings: the same pair theme.py's
+# FONT and DISPLAY_FONT use on the custom cards. Loaded from Google Fonts by
+# the visitor's browser; if that's blocked, the system font stands in.
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+headingFont = "Barlow Condensed:https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&display=swap"
 # Sharp corners on native widgets (buttons, inputs, tabs, expanders) to match
 # dashboard/lib/theme.py's RADIUS token used on custom cards/chips - without
 # this, native widgets keep Streamlit's default ~8px rounding and the site

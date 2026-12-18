@@ -207,13 +207,13 @@ def _player_header(row, career: bool, season: str, row_season: str, head: DeltaG
         else ""
     )
     head.markdown(
-        f'<div style="display:flex;align-items:center;gap:14px;margin:.4rem 0 .8rem 0">'
-        f"{media.avatar_html(int(row.player_id), row.player, size=84, ring=tc)}"
-        f'<div><span style="font-size:1.6rem;font-weight:800;letter-spacing:-.02em">'
-        f"{row.player}</span><br>"
-        f"{T.chip(chip_text, tc)}"
-        f"{bio_html}"
-        f"</div></div>",
+        T.team_band(
+            row.team,
+            f"{media.avatar_html(int(row.player_id), row.player, size=84, ring=tc)}"
+            f'<div><div class="bip-band-title">{row.player}</div>'
+            f'<div style="margin-top:.35rem">{T.chip(chip_text, tc)}</div>'
+            f"{bio_html}</div>",
+        ),
         unsafe_allow_html=True,
     )
     tiles = st.columns(6)

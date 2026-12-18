@@ -2,11 +2,13 @@
 in the league on every key stat, its players on each of those areas,
 margins and its roster)."""
 
+import html
+
 import pandas as pd
 import streamlit as st
 
 from core.fmt import money, ordinal
-from dashboard.lib import glossary, payroll, viz
+from dashboard.lib import glossary, media, payroll, viz
 from dashboard.lib import team_metrics as tm
 from dashboard.lib import theme as T
 from dashboard.lib.data import advanced, finances, players
@@ -169,7 +171,16 @@ def render_team(season: str, standings: pd.DataFrame) -> None:
 
     conf_table = standings[standings.conf == row.conf].reset_index(drop=True)
     seed = int(conf_table.index[conf_table.team == row.team][0]) + 1
-    st.markdown(f"### {T.team_dot(row.team, 14)}{row.team_name}", unsafe_allow_html=True)
+    st.markdown(
+        T.team_band(
+            row.team,
+            f"{media.logo_icon(row.team, 64)}"
+            f'<div><div class="bip-band-title">{html.escape(str(row.team_name))}</div>'
+            f'<div class="bip-band-sub">{row.w}-{row.l} &middot; '
+            f"{ordinal(seed)} in the {row.conf}</div></div>",
+        ),
+        unsafe_allow_html=True,
+    )
 
     # The efficiency cards need mart_team_season; an older warehouse without
     # it falls back to per-game scoring from the standings row. (Standings

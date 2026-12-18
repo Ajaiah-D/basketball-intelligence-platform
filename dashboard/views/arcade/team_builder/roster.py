@@ -40,12 +40,12 @@ def slot_label(i: int) -> str:
 
 def _slot_html(label: str, r, target: bool = False, show_cost: bool = True) -> str:
     if r is None:
-        text, color = ("Next pick goes here", T.ACCENT) if target else ("Empty", T.MUTED)
+        text, color = ("Next pick goes here", T.BRAND) if target else ("Empty", T.MUTED)
         body = (
             f'<div style="min-height:76px;display:flex;align-items:center;'
             f'color:{color};font-size:.85rem">{text}</div>'
         )
-        style = f"border:1px dashed {T.ACCENT}" if target else ""
+        style = f"border:1px dashed {T.BRAND}" if target else ""
         return T.card_html(label, body, style=style)
     team = last_team(r.team)
     tc = T.team_color(team)

@@ -46,7 +46,7 @@ def team_logo_data_uri(team_id: int) -> str | None:
         return None
 
 
-def team_logo_html(team_id: int, abbr: str, size: int = 80, color: str = T.ACCENT) -> str:
+def team_logo_html(team_id: int, abbr: str, size: int = 80, color: str = T.BRAND) -> str:
     """Team logo; a team-color disc with the abbreviation if the CDN has none."""
     uri = team_logo_data_uri(team_id)
     if uri:
@@ -62,7 +62,7 @@ def team_logo_html(team_id: int, abbr: str, size: int = 80, color: str = T.ACCEN
     )
 
 
-def avatar_html(player_id: int, name: str, size: int = 72, ring: str = T.ACCENT) -> str:
+def avatar_html(player_id: int, name: str, size: int = 72, ring: str = T.BRAND) -> str:
     """Circular headshot with a team-color ring; initials disc fallback."""
     uri = headshot_data_uri(player_id)
     if uri:
@@ -81,4 +81,45 @@ def avatar_html(player_id: int, name: str, size: int = 72, ring: str = T.ACCENT)
         f"color:{ring};align-items:center;justify-content:center;"
         f'font-weight:800;font-size:{size * 0.34:.0f}px;vertical-align:middle">'
         f"{initials}</span>"
+    )
+
+
+# Small icons (a row's logo, a leader's face) load straight from the NBA's
+# CDN in the visitor's browser instead of as data URIs: a page with forty of
+# them stays light, and the browser caches each file across pages. Each sits
+# on a team-colour disc, so a blocked or missing image still shows the
+# team's colour.
+# D: the version drawn for dark backgrounds (L is for light ones)
+LOGO_ICON_URL = "https://cdn.nba.com/logos/nba/{tid}/global/D/logo.svg"
+
+
+def _current_ids() -> dict[str, int]:
+    from .data import teams as team_data  # data imports nothing from media
+
+    try:
+        return team_data.current_team_ids()
+    except Exception:  # an old warehouse without the standings mart
+        return {}
+
+
+def logo_icon(abbr: str, size: int = 18) -> str:
+    """The team's logo as a small inline icon, or its colour dot for a code
+    with no current logo (a relocated or renamed team's old code)."""
+    tid = _current_ids().get(abbr)
+    if tid is None:
+        return T.team_dot(abbr, max(9, size // 2))
+    return (
+        f'<span class="bip-logo" style="width:{size}px;height:{size}px;'
+        f"background-image:url('{LOGO_ICON_URL.format(tid=tid)}')\"></span>"
+    )
+
+
+def face_icon(player_id: int, abbr: str, size: int = 44) -> str:
+    """A player's headshot in a circle ringed in his team's colour."""
+    color = T.team_color(abbr)
+    url = HEADSHOT_URL.format(pid=int(player_id))
+    return (
+        f'<span class="bip-face" style="width:{size}px;height:{size}px;'
+        f"border-color:{color};background-color:{T.rgba(color, 0.18)};"
+        f"background-image:url('{url}')\"></span>"
     )
