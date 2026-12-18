@@ -1,6 +1,7 @@
 """The theme's tokens and the rule that colours live only in theme.py."""
 
 import re
+import tomllib
 from pathlib import Path
 
 from dashboard.lib import theme as T
@@ -22,14 +23,33 @@ def test_rgba_turns_a_hex_token_into_a_css_colour():
     assert T.rgba(T.CRITICAL, 0.2) == "rgba(208,59,59,0.2)"
 
 
+def test_rgba_of_a_theme_token_mixes_in_css_so_it_follows_the_theme():
+    assert T.rgba(T.INK, 0.12) == "color-mix(in srgb, var(--bip-ink) 12%, transparent)"
+
+
 def test_the_dim_court_tokens():
-    assert T.PAGE == "#1d232c"
-    assert T.SIDEBAR == "#181d25"
-    assert T.SURFACE == "#262d38"
-    assert T.SURFACE_2 == "#2f3744"
-    assert T.INK == "#f1f4f8"
-    assert T.BRAND == "#f08a3c"
+    assert T.DARK["PAGE"] == "#1d232c"
+    assert T.DARK["SIDEBAR"] == "#181d25"
+    assert T.DARK["SURFACE"] == "#262d38"
+    assert T.DARK["SURFACE_2"] == "#2f3744"
+    assert T.DARK["INK"] == "#f1f4f8"
+    assert T.DARK["BRAND"] == "#f08a3c"
     assert T.SERIES[0] == T.ACCENT
+
+
+def test_tokens_are_css_variables_with_a_dark_and_a_light_value():
+    assert set(T.DARK) == set(T.LIGHT)
+    assert T.PAGE == "var(--bip-page)"
+    assert T.SURFACE_2 == "var(--bip-surface-2)"
+    for name in T.DARK:
+        var = name.lower().replace("_", "-")
+        assert f"--bip-{var}: {T.DARK[name]};" in T.CSS
+        assert f"--bip-{var}: light-dark({T.LIGHT[name]}, {T.DARK[name]});" in T.CSS
+
+
+def test_charts_get_real_colours_dark_outside_a_run():
+    assert T.DARK["INK"] == T.CHART.INK
+    assert T.DARK["GRID"] == T.CHART.GRID
 
 
 def test_no_hex_colour_outside_theme_py():
@@ -44,11 +64,22 @@ def test_no_hex_colour_outside_theme_py():
 
 
 def test_config_toml_mirrors_the_tokens():
-    config = (ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
-    for token in (T.PAGE, T.SURFACE, T.INK, T.BRAND, T.SURFACE_2, T.GRID):
-        assert token in config
+    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    for section, tokens in ((config["theme"], T.DARK), (config["theme"]["light"], T.LIGHT)):
+        assert section["backgroundColor"] == tokens["PAGE"]
+        assert section["secondaryBackgroundColor"] == tokens["SURFACE"]
+        assert section["textColor"] == tokens["INK"]
+        assert section["primaryColor"] == tokens["BRAND"]
+        assert section["dataframeHeaderBackgroundColor"] == tokens["SURFACE_2"]
+        assert section["dataframeBorderColor"] == tokens["GRID"]
 
 
 def test_css_has_no_leftover_near_black_surfaces():
     for old in ("#0d0d0d", "#1a1a19", "#1e1e1d", "#171716", "#1b1b1a", "#101010"):
         assert old not in T.CSS
+
+
+def test_team_ink_darkens_team_colours_only_on_the_light_theme():
+    c = T.team_color("LAL")
+    ink = T.team_ink("LAL")
+    assert ink.startswith("light-dark(#") and ink.endswith(f", {c})")

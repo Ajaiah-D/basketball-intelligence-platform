@@ -23,7 +23,7 @@ def _layout(**overrides) -> dict:
     base = {
         "paper_bgcolor": "rgba(0,0,0,0)",
         "plot_bgcolor": "rgba(0,0,0,0)",
-        "font": {"family": T.FONT, "color": T.INK_2, "size": 13},
+        "font": {"family": T.FONT, "color": T.CHART.INK_2, "size": 13},
         "margin": {"l": 8, "r": 8, "t": 28, "b": 8},
         # the modebar is hidden, so a drag/pinch zoom would be unrecoverable -
         # every chart is a fixed view (overriding axes must keep fixedrange)
@@ -33,32 +33,32 @@ def _layout(**overrides) -> dict:
         # y axis reading 10..50 renders as a column of "0"s. Any chart that
         # replaces these axis dicts wholesale has to set it again.
         "xaxis": {
-            "gridcolor": T.GRID,
-            "zerolinecolor": T.BASELINE,
-            "linecolor": T.BASELINE,
-            "tickfont": {"color": T.MUTED, "size": 12},
+            "gridcolor": T.CHART.GRID,
+            "zerolinecolor": T.CHART.BASELINE,
+            "linecolor": T.CHART.BASELINE,
+            "tickfont": {"color": T.CHART.MUTED, "size": 12},
             "fixedrange": True,
             "automargin": True,
         },
         "yaxis": {
-            "gridcolor": T.GRID,
-            "zerolinecolor": T.BASELINE,
-            "linecolor": T.BASELINE,
-            "tickfont": {"color": T.MUTED, "size": 12},
+            "gridcolor": T.CHART.GRID,
+            "zerolinecolor": T.CHART.BASELINE,
+            "linecolor": T.CHART.BASELINE,
+            "tickfont": {"color": T.CHART.MUTED, "size": 12},
             "fixedrange": True,
             "automargin": True,
         },
         "hoverlabel": {
-            "bgcolor": T.SURFACE,
-            "bordercolor": T.BORDER,
-            "font": {"family": T.FONT, "color": T.INK},
+            "bgcolor": T.CHART.SURFACE,
+            "bordercolor": T.CHART.BORDER,
+            "font": {"family": T.FONT, "color": T.CHART.INK},
         },
         "legend": {
             "orientation": "h",
             "yanchor": "bottom",
             "y": 1.02,
             "x": 0,
-            "font": {"color": T.INK_2},
+            "font": {"color": T.CHART.INK_2},
         },
         "height": 320,
     }
@@ -119,7 +119,7 @@ def career_trend(
             name=label,
             mode="markers",
             showlegend=False,
-            marker={"color": colors, "size": 10, "line": {"color": T.SURFACE, "width": 2}},
+            marker={"color": colors, "size": 10, "line": {"color": T.CHART.SURFACE, "width": 2}},
             customdata=df[["team", "gp"]],
             hovertemplate=hover,
         )
@@ -138,7 +138,7 @@ def career_trend(
         y=df["cum"],
         name="Career avg to date",
         mode="lines",
-        line={"color": T.INK, "width": 2},
+        line={"color": T.CHART.INK, "width": 2},
         hovertemplate="Career avg: %{y:.1f}<extra></extra>",
     )
     last = df.iloc[-1]
@@ -148,14 +148,14 @@ def career_trend(
         text=f"{last['cum']:.1f}",
         showarrow=False,
         xshift=26,
-        font={"color": T.INK, "size": 12},
+        font={"color": T.CHART.INK, "size": 12},
     )
     # season labels like "1984-85" parse as dates unless forced categorical
     xaxis: dict = {
         "type": "category",
-        "gridcolor": T.GRID,
-        "linecolor": T.BASELINE,
-        "tickfont": {"color": T.MUTED},
+        "gridcolor": T.CHART.GRID,
+        "linecolor": T.CHART.BASELINE,
+        "tickfont": {"color": T.CHART.MUTED},
         "fixedrange": True,
         "automargin": True,
     }
@@ -184,8 +184,8 @@ def career_trend(
         pad = max(2.0, (hi - lo) * 0.25)
         layout["yaxis"] = {
             "range": [lo - pad, hi + pad],
-            "gridcolor": T.GRID,
-            "tickfont": {"color": T.MUTED},
+            "gridcolor": T.CHART.GRID,
+            "tickfont": {"color": T.CHART.MUTED},
             "fixedrange": True,
             "automargin": True,
             "ticksuffix": "%",
@@ -215,7 +215,7 @@ def _percentile_meters(
         x=[100] * len(rows),
         orientation="h",
         width=bar,
-        marker={"color": T.GRID},
+        marker={"color": T.CHART.GRID},
         hoverinfo="skip",
         showlegend=False,
     )
@@ -240,8 +240,8 @@ def _percentile_meters(
             yanchor="bottom",
             yshift=3,
             showarrow=False,
-            text=f'<b><span style="color:{T.INK}">{name}</span></b>&nbsp;&nbsp;{text}',
-            font={"color": T.INK_2, "size": 13},
+            text=f'<b><span style="color:{T.CHART.INK}">{name}</span></b>&nbsp;&nbsp;{text}',
+            font={"color": T.CHART.INK_2, "size": 13},
         )
         fig.add_shape(
             type="line",
@@ -249,7 +249,7 @@ def _percentile_meters(
             x1=50,
             y0=y - bar * 0.8,
             y1=y + bar * 0.8,
-            line={"color": T.MUTED, "width": 2},
+            line={"color": T.CHART.MUTED, "width": 2},
         )
     fig.update_layout(
         **_layout(
@@ -262,8 +262,8 @@ def _percentile_meters(
                 "showgrid": False,
                 "zeroline": False,
                 "tickvals": [0, 25, 50, 75, 100],
-                "tickfont": {"color": T.MUTED, "size": 12},
-                "title": {"text": axis_title, "font": {"color": T.MUTED, "size": 12}},
+                "tickfont": {"color": T.CHART.MUTED, "size": 12},
+                "title": {"text": axis_title, "font": {"color": T.CHART.MUTED, "size": 12}},
                 "fixedrange": True,
                 "automargin": True,
             },
@@ -325,7 +325,7 @@ def team_margins(games: pd.DataFrame) -> go.Figure:
             "%{customdata[1]}-%{customdata[2]} (%{y:+})<extra></extra>"
         ),
     )
-    fig.add_hline(y=0, line_color=T.BASELINE, line_width=1)
+    fig.add_hline(y=0, line_color=T.CHART.BASELINE, line_width=1)
     fig.update_layout(**_layout(bargap=0.35, showlegend=False))
     return fig
 
@@ -372,7 +372,7 @@ def game_worm(pbp: pd.DataFrame, home: str, away: str) -> go.Figure:
         y=df["margin"],
         name="Margin",
         mode="lines",
-        line={"color": T.INK_2, "width": 2},
+        line={"color": T.CHART.INK_2, "width": 2},
         showlegend=False,
         customdata=df[["score_home", "score_away"]],
         hovertemplate=(
@@ -384,24 +384,27 @@ def game_worm(pbp: pd.DataFrame, home: str, away: str) -> go.Figure:
     )
     for qend in (12, 24, 36, 48):
         if df["elapsed_min"].max() >= qend - 1:
-            fig.add_vline(x=qend, line_color=T.GRID, line_width=1)
-    fig.add_hline(y=0, line_color=T.BASELINE, line_width=1)
+            fig.add_vline(x=qend, line_color=T.CHART.GRID, line_width=1)
+    fig.add_hline(y=0, line_color=T.CHART.BASELINE, line_width=1)
     fig.update_layout(
         **_layout(
             hovermode="x unified",
             height=300,
             xaxis={
-                "title": {"text": "Game time (min)", "font": {"color": T.MUTED}},
+                "title": {"text": "Game time (min)", "font": {"color": T.CHART.MUTED}},
                 "gridcolor": "rgba(0,0,0,0)",
-                "zerolinecolor": T.BASELINE,
-                "tickfont": {"color": T.MUTED},
+                "zerolinecolor": T.CHART.BASELINE,
+                "tickfont": {"color": T.CHART.MUTED},
                 "fixedrange": True,
                 "automargin": True,
             },
             yaxis={
-                "title": {"text": f"← {away}   margin   {home} →", "font": {"color": T.MUTED}},
-                "gridcolor": T.GRID,
-                "tickfont": {"color": T.MUTED},
+                "title": {
+                    "text": f"← {away}   margin   {home} →",
+                    "font": {"color": T.CHART.MUTED},
+                },
+                "gridcolor": T.CHART.GRID,
+                "tickfont": {"color": T.CHART.MUTED},
                 "fixedrange": True,
                 "automargin": True,
             },
@@ -413,7 +416,7 @@ def game_worm(pbp: pd.DataFrame, home: str, away: str) -> go.Figure:
 def _court_shapes() -> list[dict]:
     """Half-court in PBP legacy coordinates: tenths of feet, hoop at (0,0),
     baseline at y=-47.5, halfcourt at y=422.5."""
-    line = {"color": T.BASELINE, "width": 1.5}
+    line = {"color": T.CHART.BASELINE, "width": 1.5}
     shapes: list[dict] = [
         # boundary
         {"type": "rect", "x0": -250, "y0": -47.5, "x1": 250, "y1": 422.5, "line": line},
@@ -427,7 +430,7 @@ def _court_shapes() -> list[dict]:
             "y0": -7.5,
             "x1": 30,
             "y1": -7.5,
-            "line": {"color": T.INK_2, "width": 2},
+            "line": {"color": T.CHART.INK_2, "width": 2},
         },
         {
             "type": "circle",
@@ -435,7 +438,7 @@ def _court_shapes() -> list[dict]:
             "y0": -7.5,
             "x1": 7.5,
             "y1": 7.5,
-            "line": {"color": T.INK_2, "width": 1.5},
+            "line": {"color": T.CHART.INK_2, "width": 1.5},
         },
         # free-throw circle
         {"type": "circle", "x0": -60, "y0": 82.5, "x1": 60, "y1": 202.5, "line": line},
@@ -506,7 +509,7 @@ def shot_chart(pbp: pd.DataFrame, home: str, away: str) -> go.Figure:
                 "y": -0.02,
                 "x": 0.5,
                 "xanchor": "center",
-                "font": {"color": T.INK_2},
+                "font": {"color": T.CHART.INK_2},
             },
             margin={"l": 8, "r": 8, "t": 8, "b": 8},
         )
@@ -544,7 +547,7 @@ _ZONE_COLS = ["salary_cap", "luxury_tax", "first_apron", "second_apron"]
 # first apron and second apron in their line colors.
 _ZONE_COLORS = [
     T.rgba(T.GOOD, 0.10),
-    T.rgba(T.INK_2, 0.06),
+    T.rgba(T.CHART.INK_2, 0.06),
     T.rgba(T.SERIES[3], 0.14),
     T.rgba(T.SERIES[1], 0.16),
 ]
@@ -655,7 +658,7 @@ def team_finances_trend(
     if eras and len(eras) > 1:
         for i, (first, _last, name) in enumerate(eras):
             if i:
-                fig.add_vline(x=first, line={"color": T.MUTED, "width": 1, "dash": "dot"})
+                fig.add_vline(x=first, line={"color": T.CHART.MUTED, "width": 1, "dash": "dot"})
             # Alternating heights: short eras (New Orleans renames three
             # times in 2002-13) would otherwise print on top of each other.
             fig.add_annotation(
@@ -667,7 +670,7 @@ def team_finances_trend(
                 showarrow=False,
                 xanchor="left",
                 yanchor="top",
-                font={"color": T.MUTED, "size": 11},
+                font={"color": T.CHART.MUTED, "size": 11},
             )
     fig.update_layout(**_layout(height=420, showlegend=True))
     # Season labels like "1984-85" parse as dates unless forced categorical -
@@ -675,9 +678,9 @@ def team_finances_trend(
     # silently resolves the axis to type="date" and season order/spacing
     # goes wrong.
     fig.update_xaxes(
-        title={"text": "Season", "font": {"color": T.MUTED}}, type="category", automargin=True
+        title={"text": "Season", "font": {"color": T.CHART.MUTED}}, type="category", automargin=True
     )
-    fig.update_yaxes(title={"text": "$", "font": {"color": T.MUTED}}, automargin=True)
+    fig.update_yaxes(title={"text": "$", "font": {"color": T.CHART.MUTED}}, automargin=True)
     return fig
 
 
@@ -701,7 +704,10 @@ def league_payroll_snapshot(df: pd.DataFrame, highlight: str | None = None) -> g
         orientation="h",
         marker={
             "color": d["bar_color"].tolist(),
-            "line": {"color": T.INK, "width": [2 if n == highlight else 0 for n in d["team_name"]]},
+            "line": {
+                "color": T.CHART.INK,
+                "width": [2 if n == highlight else 0 for n in d["team_name"]],
+            },
         },
         hovertemplate="%{y}<br>$%{x:,.0f}<extra></extra>",
         showlegend=False,
@@ -740,7 +746,7 @@ def calibration_chart(df: pd.DataFrame) -> go.Figure:
         x=[0, 1],
         y=[0, 1],
         mode="lines",
-        line={"color": T.MUTED, "width": 1, "dash": "dash"},
+        line={"color": T.CHART.MUTED, "width": 1, "dash": "dash"},
         hoverinfo="skip",
         showlegend=False,
     )
@@ -755,7 +761,7 @@ def calibration_chart(df: pd.DataFrame) -> go.Figure:
             "sizemode": "area",
             "sizeref": 2.0 * float(df["n"].max()) / (26**2),
             "sizemin": 6,
-            "line": {"color": T.SURFACE, "width": 2},
+            "line": {"color": T.CHART.SURFACE, "width": 2},
         },
         customdata=df[["n"]],
         hovertemplate=(
@@ -769,21 +775,21 @@ def calibration_chart(df: pd.DataFrame) -> go.Figure:
             xaxis={
                 "title": {
                     "text": "Chance the model gave the home team",
-                    "font": {"color": T.MUTED},
+                    "font": {"color": T.CHART.MUTED},
                 },
                 "range": [0, 1],
                 "tickformat": ".0%",
-                "gridcolor": T.GRID,
-                "tickfont": {"color": T.MUTED},
+                "gridcolor": T.CHART.GRID,
+                "tickfont": {"color": T.CHART.MUTED},
                 "fixedrange": True,
                 "automargin": True,
             },
             yaxis={
-                "title": {"text": "How often the home team won", "font": {"color": T.MUTED}},
+                "title": {"text": "How often the home team won", "font": {"color": T.CHART.MUTED}},
                 "range": [0, 1],
                 "tickformat": ".0%",
-                "gridcolor": T.GRID,
-                "tickfont": {"color": T.MUTED},
+                "gridcolor": T.CHART.GRID,
+                "tickfont": {"color": T.CHART.MUTED},
                 "fixedrange": True,
                 "automargin": True,
             },
@@ -799,7 +805,7 @@ def _empty(message: str) -> go.Figure:
     fig.add_annotation(
         text=message,
         showarrow=False,
-        font={"color": T.MUTED, "size": 13},
+        font={"color": T.CHART.MUTED, "size": 13},
         xref="paper",
         yref="paper",
         x=0.5,
@@ -847,6 +853,6 @@ def quick_chart(df: pd.DataFrame, kind: str, x: str, y: str, color: str | None =
     fig.update_layout(
         **_layout(height=420, showlegend=bool(color), bargap=0.3 if kind == "bar" else 0)
     )
-    fig.update_xaxes(title={"text": x, "font": {"color": T.MUTED}}, automargin=True)
-    fig.update_yaxes(title={"text": y, "font": {"color": T.MUTED}}, automargin=True)
+    fig.update_xaxes(title={"text": x, "font": {"color": T.CHART.MUTED}}, automargin=True)
+    fig.update_yaxes(title={"text": y, "font": {"color": T.CHART.MUTED}}, automargin=True)
     return fig

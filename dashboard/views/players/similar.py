@@ -222,7 +222,7 @@ VIEW_HEADERS: dict[str, tuple[str, str | None]] = {
 
 # His own line sits on top of the list, tinted with the UI accent, so each
 # match reads against him column by column without switching tabs.
-REFERENCE_TINT = T.rgba(T.BRAND, 0.16)
+REFERENCE_TINT = T.rgba(T.DARK["BRAND"], 0.16)  # a grid cell: needs a real colour
 # The rank shown on his line, which is not a match.
 REFERENCE_RANK = "–"
 # Print formats for the styled table: a Styler's display text replaces the

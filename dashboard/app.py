@@ -22,7 +22,7 @@ st.set_page_config(
     page_title="Basketball Intelligence",
     page_icon="🏀",
     layout="wide",
-    initial_sidebar_state="auto",  # desktop: open; phones: collapsed overlay
+    initial_sidebar_state="collapsed",  # only phones get a sidebar: the top bar folded up
 )
 theme.inject(st)
 
@@ -142,25 +142,23 @@ explore = {
 }
 for name, page in explore.items():
     nav.register(name, page)
-sections = {"Explore": list(explore.values())}
+nav_pages = list(explore.values())
 if config.dev_lab_enabled():
-    sections["Developer"] = [
-        st.Page(dev_lab.render, title="Dev Lab", icon=":material/terminal:", url_path="dev"),
-    ]
-pages = st.navigation(sections)
+    nav_pages.append(
+        st.Page(dev_lab.render, title="Dev Lab", icon=":material/terminal:", url_path="dev")
+    )
+# Pages in a bar across the top on desktop; on a phone Streamlit folds the same
+# bar into a slide-out sidebar. The brand sits in the bar (theme CSS) and the
+# season box at the top right of every page.
+pages = st.navigation(nav_pages, position="top")
 
-with st.sidebar:
-    st.markdown(
-        '<div style="padding:.2rem 0 .8rem 0"><span style="font-size:1.15rem;'
-        'font-weight:800;letter-spacing:-.02em">🏀 Basketball IQ</span><br>'
-        f'<span style="font-size:.72rem;color:{theme.MUTED}">INTELLIGENCE PLATFORM</span></div>',
-        unsafe_allow_html=True,
-    )
-    st.selectbox(
-        "Season",
-        seasons.seasons(),
-        key=SEASON_KEY,
-        help="Applies to Overview, Players, Teams, and Games",
-    )
+_, season_box = st.columns([8, 2], vertical_alignment="center")
+season_box.selectbox(
+    "Season",
+    seasons.seasons(),
+    key=SEASON_KEY,
+    help="Applies to Overview, Players, Teams, and Games",
+    label_visibility="collapsed",
+)
 
 pages.run()

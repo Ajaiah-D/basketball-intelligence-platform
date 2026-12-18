@@ -44,7 +44,7 @@ def best_record_spot(standings: pd.DataFrame) -> str:
         f'<div class="bip-hero-spot">'
         f'<div><div class="lbl">Best record</div>'
         f'<div class="name">{top.team_name}</div>'
-        f'<div class="val" style="color:{color}">{top.w}-{top.l}</div></div>'
+        f'<div class="val" style="color:{T.team_ink(top.team)}">{top.w}-{top.l}</div></div>'
         f"{media.team_logo_html(int(top.team_id), top.team, size=86, color=color)}"
         f"</div>"
     )
@@ -56,7 +56,7 @@ def _lead_row(player_id: Any, name: str, team: str, value: str) -> str:
     face = media.face_icon(int(player_id), team, 52) if player_id is not None else ""
     return (
         f'<div class="bip-lead"><div class="bip-lead-top">{face}'
-        f'<span class="bip-lead-val" style="color:{T.team_color(team)}">{value}</span></div>'
+        f'<span class="bip-lead-val" style="color:{T.team_ink(team)}">{value}</span></div>'
         f'<div class="bip-lead-name">{name}</div>'
         f'<div class="bip-lead-team">{media.logo_icon(team, 14)}{team}</div></div>'
     )

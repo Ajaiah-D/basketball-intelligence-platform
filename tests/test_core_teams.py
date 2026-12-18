@@ -171,14 +171,26 @@ def _contrast(a: str, b: str) -> float:
 
 
 def test_every_team_colour_reads_on_the_page_surface():
-    """Identity dots, names and bars sit on theme.SURFACE; WCAG's 3:1 floor
-    for graphics applies to each of them."""
+    """Identity dots, names and bars sit on the dark theme's SURFACE; WCAG's
+    3:1 floor for graphics applies to each of them."""
+    surface = theme.DARK["SURFACE"]
     low = {
-        e.team_code: round(_contrast(e.color, theme.SURFACE), 2)
+        e.team_code: round(_contrast(e.color, surface), 2)
         for e in teams.eras()
-        if _contrast(e.color, theme.SURFACE) < 3.0
+        if _contrast(e.color, surface) < 3.0
     }
-    assert not low, f"team colours under 3:1 against {theme.SURFACE}: {low}"
+    assert not low, f"team colours under 3:1 against {surface}: {low}"
+
+
+def test_team_text_reads_on_the_light_theme_surface():
+    """theme.team_ink darkens a team colour for text on the light theme."""
+    surface = theme.LIGHT["SURFACE"]
+    low = {}
+    for e in teams.eras():
+        light = theme.team_ink(e.team_code).removeprefix("light-dark(").split(",")[0]
+        if _contrast(light, surface) < 3.0:
+            low[e.team_code] = round(_contrast(light, surface), 2)
+    assert not low, f"team text under 3:1 against {surface}: {low}"
 
 
 def test_seed_rows_are_well_formed():

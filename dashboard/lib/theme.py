@@ -39,20 +39,61 @@ COLD = DIVERGE_POS
 GOOD = "#0ca30c"  # status - reserved, never a series color
 CRITICAL = "#d03b3b"
 
-PAGE = "#1d232c"  # page plane (slate, blue-tinted)
-SIDEBAR = "#181d25"  # sidebar, one step darker than the page so it stays distinct
-SURFACE = "#262d38"  # card / chart surface, popovers
-SURFACE_2 = "#2f3744"  # table headers, sticky columns, hover
-INK = "#f1f4f8"  # primary text
-INK_2 = "#c5cdd8"  # secondary text
-MUTED = "#95a1b1"  # axis / labels
-GRID = "#353e4b"  # hairline gridlines
-BASELINE = "#4b5664"  # axis baseline / de-emphasis marks
-# Quiet mid gray for marks that must recede but still show: between MUTED and
-# BASELINE, 3:1 against SURFACE (the over-the-cap line, a median bar).
-NEUTRAL = "#6b7787"
-BORDER = "rgba(255,255,255,0.09)"
-BRAND = "#f08a3c"  # UI accent: section bars, selected tab, chips, slider, focus
+# The neutral tokens come in two sets: DARK (the default look) and LIGHT
+# (the secondary theme a visitor can pick in the app menu, or gets when the
+# device is set to light). The names below are CSS variables, not colours:
+# the stylesheet defines each one with light-dark(), and Streamlit marks the
+# app with the active colour scheme, so every card, table and inline style
+# switches the moment the visitor switches, with no rerun. Plotly can't read
+# a CSS variable, so charts take real colours from CHART instead.
+DARK = {
+    "PAGE": "#1d232c",  # page plane (slate, blue-tinted)
+    "SIDEBAR": "#181d25",  # top bar and phone sidebar, a step darker than the page
+    "SURFACE": "#262d38",  # card / chart surface, popovers
+    "SURFACE_2": "#2f3744",  # table headers, sticky columns, hover
+    "INK": "#f1f4f8",  # primary text
+    "INK_2": "#c5cdd8",  # secondary text
+    "MUTED": "#95a1b1",  # axis / labels
+    "GRID": "#353e4b",  # hairline gridlines
+    "BASELINE": "#4b5664",  # axis baseline / de-emphasis marks
+    # Quiet mid gray for marks that must recede but still show: between MUTED
+    # and BASELINE, 3:1 against SURFACE (the over-the-cap line, a median bar).
+    "NEUTRAL": "#6b7787",
+    "BORDER": "rgba(255,255,255,0.09)",
+    "BRAND": "#f08a3c",  # UI accent: section bars, selected tab, chips, slider, focus
+}
+LIGHT = {
+    "PAGE": "#f3f5f8",
+    "SIDEBAR": "#ffffff",
+    "SURFACE": "#ffffff",
+    "SURFACE_2": "#eef1f5",
+    "INK": "#141a23",
+    "INK_2": "#3b4553",
+    "MUTED": "#677284",
+    "GRID": "#e3e7ed",
+    "BASELINE": "#c3cad4",
+    "NEUTRAL": "#8b95a4",
+    "BORDER": "rgba(20,26,35,0.10)",
+    "BRAND": "#e2701f",  # a step darker so orange text holds up on white
+}
+
+
+def _var(name: str) -> str:
+    return f"var(--bip-{name.lower().replace('_', '-')})"
+
+
+PAGE = _var("PAGE")
+SIDEBAR = _var("SIDEBAR")
+SURFACE = _var("SURFACE")
+SURFACE_2 = _var("SURFACE_2")
+INK = _var("INK")
+INK_2 = _var("INK_2")
+MUTED = _var("MUTED")
+GRID = _var("GRID")
+BASELINE = _var("BASELINE")
+NEUTRAL = _var("NEUTRAL")
+BORDER = _var("BORDER")
+BRAND = _var("BRAND")
 AVATAR_BG = SURFACE_2  # behind a headshot, where the photo's transparent edges show
 
 # Two-digit hex alpha suffixes for a "#rrggbb" token (f"{color}{TINT_ALPHA}"):
@@ -83,15 +124,69 @@ def team_color(abbr: str) -> str:
     try:
         return teams.color(abbr)
     except KeyError:
-        return NEUTRAL
+        return DARK["NEUTRAL"]  # a real colour: charts use this too
 
 
-def rgba(hex_color: str, alpha: float) -> str:
-    """A "#rrggbb" token as a CSS rgba() string at the given opacity, so a
-    translucent tint is derived from its token instead of retyped as RGB."""
-    h = hex_color.lstrip("#")
+def team_ink(abbr: str) -> str:
+    """The team colour for text: as is on the dark theme, and 40% darker on
+    the light one, where the brightened golds and greens are too faint to
+    read on white."""
+    c = team_color(abbr)
+    h = c.lstrip("#")
+    dark = "#" + "".join(f"{round(int(h[i : i + 2], 16) * 0.6):02x}" for i in (0, 2, 4))
+    return f"light-dark({dark}, {c})"
+
+
+def rgba(color: str, alpha: float) -> str:
+    """A colour at the given opacity, so a translucent tint is derived from
+    its token instead of retyped. A "#rrggbb" colour becomes rgba(), which
+    Plotly reads too; a theme token (a CSS variable) becomes a CSS
+    color-mix(), so the tint follows the visitor's theme."""
+    if not color.startswith("#"):
+        return f"color-mix(in srgb, {color} {alpha * 100:g}%, transparent)"
+    h = color.lstrip("#")
     r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
     return f"rgba({r},{g},{b},{alpha:g})"
+
+
+def is_light() -> bool:
+    """Whether this visitor's page is in the light theme (False outside a
+    Streamlit run, and when the browser hasn't said)."""
+    try:
+        import streamlit as st
+
+        return st.context.theme.type == "light"
+    except Exception:
+        return False
+
+
+class _Chart:
+    """The neutral tokens as real colours for this visitor's theme, read at
+    the moment a chart is built (CHART.INK, CHART.GRID, ...). Right on every
+    run; a chart drawn just before a theme switch keeps its colours until the
+    next click reruns the page."""
+
+    def __getattr__(self, name: str) -> str:
+        palette = LIGHT if is_light() else DARK
+        try:
+            return palette[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+CHART = _Chart()
+
+
+def _declare(values: dict[str, str]) -> str:
+    return " ".join(f"--bip-{k.lower().replace('_', '-')}: {v};" for k, v in values.items())
+
+
+# :root holds the dark set for anything drawn outside the app container;
+# inside it, light-dark() follows the colour scheme Streamlit sets there.
+TOKEN_CSS = (
+    f":root {{ {_declare(DARK)} }}\n"
+    f".stApp {{ {_declare({k: f'light-dark({LIGHT[k]}, {DARK[k]})' for k in DARK})} }}"
+)
 
 
 def team_dot(abbr: str, size: int = 9) -> str:
@@ -105,9 +200,24 @@ def team_dot(abbr: str, size: int = 9) -> str:
 CSS = f"""
 <style>
 @import url('{FONTS_URL}');
+{TOKEN_CSS}
 /* ---- global chrome ---- */
 #MainMenu, footer {{ visibility: hidden; }}
-[data-testid="stHeader"] {{ background: transparent; }}
+/* ---- top bar: brand on the left, page links centred ---- */
+header[data-testid="stHeader"] {{ background: {SIDEBAR}; border-bottom: 1px solid {BORDER};
+                                   height: 3.25rem; }}
+header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
+  content: "\\1F3C0  BASKETBALL IQ"; white-space: pre; align-self: center;
+  font-family: {DISPLAY_FONT}; font-weight: 800; font-size: 1.3rem; letter-spacing: .03em;
+  color: {INK}; margin: 0 1.5rem 0 .25rem; }}
+/* Centred on the page, not on the space between brand and menu: the right
+   padding matches the brand's width less the menu's, about 150px. */
+[data-testid="stTopNav"] {{ justify-content: center; padding-right: 150px; }}
+[data-testid="stTopNav"] a {{ padding: 0 .8rem; height: 3.25rem; display: flex; align-items: center;
+                              font-weight: 600; color: {INK_2}; border-radius: 0; }}
+[data-testid="stTopNav"] a:hover {{ color: {INK}; background: {rgba(INK, 0.06)}; }}
+[data-testid="stTopNav"] a[aria-current="page"] {{ color: {INK};
+  box-shadow: inset 0 -3px 0 {BRAND}; }}
 .stApp {{
   background:
     radial-gradient(1100px 520px at 15% -12%, {rgba(INK, 0.045)}, transparent 60%),
@@ -118,7 +228,7 @@ CSS = f"""
    half the width of a 2560px monitor and left huge dead gutters. The vw term
    does the scaling, the px term stops lines and wide tables from stretching
    to an unreadable width on ultrawide displays. */
-.block-container {{ padding-top: 1.2rem; padding-bottom: 5rem;
+.block-container {{ padding-top: 4.4rem; padding-bottom: 5rem;
                     max-width: min(94vw, 1780px); }}
 html, body, [class*="css"] {{ font-family: {FONT}; }}
 h1, h2, h3, h4 {{ font-family: {DISPLAY_FONT}; letter-spacing: .005em; }}
@@ -135,8 +245,15 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
   background: {BRAND};
   border-radius: 2px; margin-right: .55rem; vertical-align: -0.12em;
 }}
+/* Phones: the top bar folds into this slide-out sidebar. */
 [data-testid="stSidebar"] {{ background: {SIDEBAR}; border-right: 1px solid {BORDER}; }}
-[data-testid="stSidebarNav"] a span {{ font-weight: 600; }}
+[data-testid="stSidebarNav"] a {{ border-radius: 0; padding: .45rem .75rem; margin: 1px 0;
+                                  border-left: 3px solid transparent; }}
+[data-testid="stSidebarNav"] a span {{ color: {INK_2}; font-weight: 500; }}
+[data-testid="stSidebarNav"] a:hover {{ background: {rgba(INK, 0.05)}; }}
+[data-testid="stSidebarNav"] a[aria-current="page"] {{ background: {rgba(BRAND, 0.10)};
+                                                       border-left-color: {BRAND}; }}
+[data-testid="stSidebarNav"] a[aria-current="page"] span {{ color: {INK}; font-weight: 700; }}
 
 /* ---- hero banner ---- */
 .bip-hero {{
@@ -304,7 +421,12 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
 
 /* ---- logos and faces (media.logo_icon, media.face_icon) ---- */
 .bip-logo {{ display: inline-block; flex: none; vertical-align: -0.2em; margin-right: 7px;
-             background: center / contain no-repeat; }}
+             background: center / contain no-repeat;
+             /* The logos are the NBA's dark-background versions (white parts):
+                on the light theme they sit on a small dark tile. */
+             border-radius: 3px;
+             background-color: light-dark({DARK["SURFACE"]}, transparent);
+             box-shadow: 0 0 0 3px light-dark({DARK["SURFACE"]}, transparent); }}
 .bip-face {{ display: inline-block; flex: none; border-radius: 50%; border: 2px solid;
              background-position: center 12%; background-size: 135%;
              background-repeat: no-repeat; }}
@@ -477,7 +599,7 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
    Streamlit stacks every column full-width there; tile-shaped content
    (KPI tiles, game score cards) reads better two-across. */
 @media (max-width: 640px) {{
-  .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: .8rem; }}
+  .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: 4rem; }}
   div[data-testid="stColumn"]:has(.bip-kpi),
   div[data-testid="stColumn"]:has(.bip-game) {{
     min-width: calc(50% - .5rem) !important;
@@ -574,8 +696,8 @@ def rank_badge(i: int) -> str:
 
 def chip(text: str, color: str = BRAND) -> str:
     return (
-        f'<span class="bip-chip" style="background:{color}{TINT_ALPHA};'
-        f'border-color:{color}{TINT_BORDER_ALPHA};color:{color}">{text}</span>'
+        f'<span class="bip-chip" style="background:{rgba(color, 0.15)};'
+        f'border-color:{rgba(color, 0.25)};color:{color}">{text}</span>'
     )
 
 

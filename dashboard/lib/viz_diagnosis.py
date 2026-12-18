@@ -25,8 +25,8 @@ from .viz import _empty, _layout, hot_cold_colors, legend_key
 # label calls a stat good or bad. The neutral sits between MUTED and
 # BASELINE, darker than MUTED, so a median bar recedes and stays apart from
 # the unjudged style rows, which are MUTED.
-PROFILE_NEUTRAL = T.NEUTRAL
-PROFILE_STYLE = T.MUTED
+PROFILE_NEUTRAL = T.DARK["NEUTRAL"]  # chart colours must be real colours
+PROFILE_STYLE = T.DARK["MUTED"]
 
 # Each profile stat's printed value. The marts keep rates on a 0-100 scale;
 # a "%" goes on the shares, and the per-100 rates (ratings, pace, free throw
@@ -136,7 +136,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
             group = stat.group
             # A header row: a category with no bar, its tick the group name.
             ys.append(f"group:{group}")
-            ticks.append(f'<b><span style="color:{T.INK}">{group.upper()}</span></b>')
+            ticks.append(f'<b><span style="color:{T.CHART.INK}">{group.upper()}</span></b>')
             xs.append(None)
             colors.append(PROFILE_NEUTRAL)
             texts.append("")
@@ -172,7 +172,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
             outside.append((stat.key, x, label))
         hovers.append(
             f"<b>{stat.label}</b> {shown}<br>{standing}"
-            f'<br><span style="color:{T.MUTED}">{_hover_term(stat.term)}</span>'
+            f'<br><span style="color:{T.CHART.MUTED}">{_hover_term(stat.term)}</span>'
         )
 
     if all(x is None for x in xs):
@@ -188,7 +188,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
         textposition=positions,
         insidetextanchor="end",
         textangle=0,
-        textfont={"color": T.INK, "size": 11},
+        textfont={"color": T.CHART.INK, "size": 11},
         hovertext=hovers,
         hovertemplate="%{hovertext}<extra></extra>",
         showlegend=False,
@@ -197,7 +197,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
     # the reference the bars are measured against. Drawn below the bars, so
     # it shows in the gaps between them and never crosses a label set
     # inside one.
-    fig.add_vline(x=50, line_color=T.MUTED, line_width=1, line_dash="dash", layer="below")
+    fig.add_vline(x=50, line_color=T.CHART.MUTED, line_width=1, line_dash="dash", layer="below")
     for category, x, label in outside:
         fig.add_annotation(
             x=x,
@@ -206,8 +206,8 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
             xshift=4,
             text=label,
             showarrow=False,
-            font={"color": T.INK_2, "size": 11},
-            bgcolor=T.PAGE,
+            font={"color": T.CHART.INK_2, "size": 11},
+            bgcolor=T.CHART.PAGE,
             borderpad=1,
         )
     fig.add_annotation(
@@ -218,7 +218,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
         yanchor="bottom",
         text="league median",
         showarrow=False,
-        font={"color": T.MUTED, "size": 11},
+        font={"color": T.CHART.MUTED, "size": 11},
     )
     fig.update_layout(
         **_layout(
@@ -230,11 +230,11 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
                 # Headroom past 100 for the labels outside the shorter bars.
                 "range": [0, 130],
                 "tickvals": [0, 25, 50, 75, 100],
-                "gridcolor": T.GRID,
-                "tickfont": {"color": T.MUTED},
+                "gridcolor": T.CHART.GRID,
+                "tickfont": {"color": T.CHART.MUTED},
                 "title": {
                     "text": "League percentile (100 = first in the league)",
-                    "font": {"color": T.MUTED, "size": 11},
+                    "font": {"color": T.CHART.MUTED, "size": 11},
                 },
                 "fixedrange": True,
                 "automargin": True,
@@ -247,7 +247,7 @@ def profile_chart(profile_row: Mapping[str, Any], league_size: int = 30) -> go.F
                 "categoryarray": ys,
                 "tickvals": ys,
                 "ticktext": ticks,
-                "tickfont": {"color": T.INK_2},
+                "tickfont": {"color": T.CHART.INK_2},
                 "autorange": "reversed",
                 "fixedrange": True,
                 "automargin": True,
@@ -335,7 +335,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
         hovers = [
             f"<b>{name}</b><br>{m.label} {value} · league median {med_text}"
             f"<br>{_minutes_line(row)}"
-            f'<br><span style="color:{T.MUTED}">{_hover_term(m.term)}</span>'
+            f'<br><span style="color:{T.CHART.MUTED}">{_hover_term(m.term)}</span>'
             for name, value, row in zip(names, shown, rows.itertuples(index=False), strict=True)
         ]
         fig.add_scatter(
@@ -348,7 +348,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
                 "size": sizes,
                 "color": color,
                 # A ring in the page colour keeps overlapping dots apart.
-                "line": {"color": T.PAGE, "width": 2},
+                "line": {"color": T.CHART.PAGE, "width": 2},
             },
             hovertext=hovers,
             hovertemplate="%{hovertext}<extra></extra>",
@@ -367,7 +367,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
                     xanchor="left",
                     text="not available",
                     showarrow=False,
-                    font={"color": T.MUTED, "size": 11},
+                    font={"color": T.CHART.MUTED, "size": 11},
                 )
         if median is not None:
             fig.add_shape(
@@ -378,7 +378,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
                 y0=0,
                 y1=1,
                 yref="paper",
-                line={"color": T.MUTED, "width": 1, "dash": "dash"},
+                line={"color": T.CHART.MUTED, "width": 1, "dash": "dash"},
                 layer="below",
             )
             fig.add_annotation(
@@ -389,7 +389,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
                 yanchor="bottom",
                 text=f"median {med_text}",
                 showarrow=False,
-                font={"color": T.MUTED, "size": 11},
+                font={"color": T.CHART.MUTED, "size": 11},
             )
         start = i * (width + _PANEL_GAP)
         axes[f"xaxis{suffix}"] = {
@@ -397,12 +397,12 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
             "anchor": "y",
             "range": _panel_range(values, median),
             "nticks": 6,
-            "gridcolor": T.GRID,
+            "gridcolor": T.CHART.GRID,
             # On/off is a difference, so its zero is drawn.
             "zeroline": m.kind == "signed",
-            "zerolinecolor": T.BASELINE,
-            "tickfont": {"color": T.MUTED},
-            "title": {"text": m.label, "font": {"color": T.MUTED, "size": 11}},
+            "zerolinecolor": T.CHART.BASELINE,
+            "tickfont": {"color": T.CHART.MUTED},
+            "title": {"text": m.label, "font": {"color": T.CHART.MUTED, "size": 11}},
             "fixedrange": True,
             "automargin": True,
         }
@@ -418,9 +418,9 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
                 "categoryarray": ids,
                 "tickvals": ids,
                 "ticktext": names,
-                "tickfont": {"color": T.INK_2, "size": 11},
+                "tickfont": {"color": T.CHART.INK_2, "size": 11},
                 "autorange": "reversed",
-                "gridcolor": T.GRID,
+                "gridcolor": T.CHART.GRID,
                 "fixedrange": True,
                 "automargin": True,
                 "ticksuffix": " ",
@@ -486,9 +486,9 @@ def _axis(label: str, reversed_: bool, vertical: bool) -> dict[str, Any]:
     side = "up" if vertical else "right"
     text = f"{label} (reversed: {side} = lower)" if reversed_ else label
     axis: dict[str, Any] = {
-        "title": {"text": text, "font": {"color": T.MUTED, "size": 11}},
-        "gridcolor": T.GRID,
-        "tickfont": {"color": T.MUTED},
+        "title": {"text": text, "font": {"color": T.CHART.MUTED, "size": 11}},
+        "gridcolor": T.CHART.GRID,
+        "tickfont": {"color": T.CHART.MUTED},
         "fixedrange": True,
         "automargin": True,
         "zeroline": False,
@@ -587,13 +587,19 @@ def stat_scatter(
             mode="markers+text",
             text=[str(labels[i]) if i in named else "" for i in rows],
             textposition="top center",
-            textfont={"color": T.INK if is_pick else T.INK_2, "size": 11 if is_pick else 9},
+            textfont={
+                "color": T.CHART.INK if is_pick else T.CHART.INK_2,
+                "size": 11 if is_pick else 9,
+            },
             marker={
                 "size": _SCATTER_PICK_PX if is_pick else _SCATTER_DOT_PX,
                 "color": [colors[i] for i in rows],
                 # The pick's ring is the page's ink; the others' a page-coloured
                 # gap that keeps overlapping dots apart.
-                "line": {"color": T.INK if is_pick else T.PAGE, "width": 2.5 if is_pick else 1.5},
+                "line": {
+                    "color": T.CHART.INK if is_pick else T.CHART.PAGE,
+                    "width": 2.5 if is_pick else 1.5,
+                },
             },
             hovertext=[hovers[i] for i in rows],
             hovertemplate="%{hovertext}<extra></extra>",
@@ -606,10 +612,18 @@ def stat_scatter(
     if any(pick):
         fig.add_trace(trace([i for i in range(n) if pick[i]], True))
     fig.add_vline(
-        x=float(data[x].mean()), line_color=T.MUTED, line_width=1, line_dash="dash", layer="below"
+        x=float(data[x].mean()),
+        line_color=T.CHART.MUTED,
+        line_width=1,
+        line_dash="dash",
+        layer="below",
     )
     fig.add_hline(
-        y=float(data[y].mean()), line_color=T.MUTED, line_width=1, line_dash="dash", layer="below"
+        y=float(data[y].mean()),
+        line_color=T.CHART.MUTED,
+        line_width=1,
+        line_dash="dash",
+        layer="below",
     )
     fig.add_annotation(
         x=float(data[x].mean()),
@@ -619,7 +633,7 @@ def stat_scatter(
         yanchor="bottom",
         text=average_label,
         showarrow=False,
-        font={"color": T.MUTED, "size": 11},
+        font={"color": T.CHART.MUTED, "size": 11},
     )
     fig.update_layout(
         **_layout(
@@ -715,14 +729,14 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             name=f"{window}-game avg",
             mode="lines",
             # Near-white, so it reads over both bar colours.
-            line={"color": T.INK, "width": 2},
+            line={"color": T.CHART.INK, "width": 2},
             connectgaps=False,
             hovertemplate=f"{window}-game avg: %{{y:.1f}}<extra></extra>",
         )
     # His own season figure turns the rolling line into a story: where he
     # ran hot or cold against his year.
     if season_avg == season_avg:
-        fig.add_hline(y=season_avg, line_color=T.MUTED, line_width=1, line_dash="dash")
+        fig.add_hline(y=season_avg, line_color=T.CHART.MUTED, line_width=1, line_dash="dash")
         # Named in the legend: a label on the line itself sits under the bars
         # and the rolling line wherever it goes. The trace has no points, so
         # it only draws the legend entry.
@@ -731,7 +745,7 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             y=[None],
             name=f"season avg {season_avg:.1f}",
             mode="lines",
-            line={"color": T.MUTED, "width": 1, "dash": "dash"},
+            line={"color": T.CHART.MUTED, "width": 1, "dash": "dash"},
             hoverinfo="skip",
         )
     legend_key(fig, "Above avg", T.HOT)
@@ -744,7 +758,7 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
             text=f"{roll[last]:.1f}",
             showarrow=False,
             xshift=22,
-            font={"color": T.INK, "size": 12},
+            font={"color": T.CHART.INK, "size": 12},
         )
     fig.update_layout(
         **_layout(
@@ -759,7 +773,7 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
                 "yref": "container",
                 "yanchor": "top",
                 "pad": {"t": 6},
-                "font": {"size": 13, "color": T.INK},
+                "font": {"size": 13, "color": T.CHART.INK},
             },
             margin={"l": 8, "r": 8, "t": 70, "b": 8},
             # Narrow keys and a smaller font keep the three entries on one
@@ -770,7 +784,7 @@ def stat_trend(games: pd.DataFrame, stat: str, season_avg: float) -> go.Figure:
                 "y": 1.02,
                 "x": 0,
                 "itemwidth": 30,
-                "font": {"color": T.INK_2, "size": 11},
+                "font": {"color": T.CHART.INK_2, "size": 11},
             },
             hovermode="x unified",
             bargap=0.45,

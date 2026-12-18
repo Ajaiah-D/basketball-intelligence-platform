@@ -59,11 +59,11 @@ def test_colours_follow_the_percentile_and_style_rows_are_muted():
     for pctile, expected in ((100.0, T.GOOD), (0.0, T.CRITICAL)):
         bars = {b[0]: b[2] for b in _bars(viz_diagnosis.profile_chart(_row(pctile)))}
         assert all(bars[k].lower() == expected.lower() for k in judged)
-        assert all(bars[k] == T.MUTED for k in unjudged)
+        assert all(bars[k] == T.CHART.MUTED for k in unjudged)
 
     mid = {b[0]: b[2] for b in _bars(viz_diagnosis.profile_chart(_row(50.0)))}
     assert mid["offensive_rating"] == viz_diagnosis.PROFILE_NEUTRAL
-    assert viz_diagnosis.PROFILE_NEUTRAL != T.MUTED
+    assert viz_diagnosis.PROFILE_NEUTRAL != T.CHART.MUTED
 
 
 def test_the_scale_runs_red_to_green():
@@ -522,7 +522,7 @@ def test_trend_draws_a_bar_per_game_and_a_five_game_line():
     # a 5-game average.
     assert [v != v for v in line.y[:4]] == [True] * 4
     assert list(line.y[4:]) == [14.0, 16.0, 18.0, 20.0]
-    assert line.line.color == T.INK
+    assert line.line.color == T.CHART.INK
 
 
 def test_trend_under_five_games_has_bars_and_no_rolling_line():
@@ -634,7 +634,7 @@ def test_career_trend_colours_seasons_against_the_whole_career_average():
     bars, line = fig.data[:2]
     # Career average 20.0: the first season is cold, the other two hot.
     assert list(bars.marker.color) == [T.COLD, T.HOT, T.HOT]
-    assert bars.showlegend is False and line.line.color == T.INK
+    assert bars.showlegend is False and line.line.color == T.CHART.INK
     assert [t.name for t in fig.data[2:]] == ["Above career avg", "Below career avg"]
 
 

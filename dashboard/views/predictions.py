@@ -194,7 +194,7 @@ def _recent_table(recent: pd.DataFrame) -> str:
         rows.append(
             {
                 "game": f"{r.away} @ {r.home}",
-                "pick": f'<b style="color:{T.team_color(pick)}">{html.escape(pick)}</b>',
+                "pick": f'<b style="color:{T.team_ink(pick)}">{html.escape(pick)}</b>',
                 "chance": f"{pct}%",
                 "final": f"{winner} {hi}-{lo}",
                 "correct": "✓" if r.correct else "✗",

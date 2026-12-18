@@ -200,11 +200,11 @@ def test_a_row_is_tipoff_matchup_chance_and_margin(with_predictions_db, monkeypa
     first, second = (_rows(t)[0] for t in _tables(at, "bip-upcoming"))
     # home 61%, margin 3.5: BOS is bold in its colour, by 4.
     assert [_plain(c) for c in first] == ["7:30 PM ET", "NYK @ BOS", "61%", "by 4"]
-    assert f'<b style="color:{T.team_color("BOS")}">BOS</b>' in first[1]
+    assert f'<b style="color:{T.team_ink("BOS")}">BOS</b>' in first[1]
     assert f"background:{T.team_color('BOS')}" in first[2]
     # home 41%: the away team LAL is the favourite, at 59%.
     assert [_plain(c) for c in second] == ["TBD", "LAL @ PHI", "59%", "by 2"]
-    assert f'<b style="color:{T.team_color("LAL")}">LAL</b>' in second[1]
+    assert f'<b style="color:{T.team_ink("LAL")}">LAL</b>' in second[1]
 
 
 @pytest.fixture

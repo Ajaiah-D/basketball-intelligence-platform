@@ -54,9 +54,9 @@ def matchup_html(away: str, home: str, home_win_prob: float | None) -> str:
     if _toss_up(pct):
         return f"{away_html} @ {home_html}"
     if home_fav:
-        home_html = f'<b style="color:{T.team_color(home)}">{home_html}</b>'
+        home_html = f'<b style="color:{T.team_ink(home)}">{home_html}</b>'
     else:
-        away_html = f'<b style="color:{T.team_color(away)}">{away_html}</b>'
+        away_html = f'<b style="color:{T.team_ink(away)}">{away_html}</b>'
     return f"{away_html} @ {home_html}"
 
 

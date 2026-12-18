@@ -14,7 +14,7 @@ def _text(html: str) -> str:
 def test_a_home_favourite_is_bold_in_its_colour_with_one_percentage():
     out = matchup.favourite_matchup_html("NYK", "BOS", 0.65)
     assert _text(out) == "NYK @ BOS · 65%"
-    assert f'<b style="color:{T.team_color("BOS")}">BOS</b>' in out
+    assert f'<b style="color:{T.team_ink("BOS")}">BOS</b>' in out
     # Each abbreviation once, the probability once.
     assert out.count("BOS") == 1 and out.count("NYK") == 1
     assert out.count("%") == 1
@@ -23,7 +23,7 @@ def test_a_home_favourite_is_bold_in_its_colour_with_one_percentage():
 def test_an_away_favourite_gets_the_away_share():
     out = matchup.favourite_matchup_html("NYK", "BOS", 0.30)
     assert _text(out) == "NYK @ BOS · 70%"
-    assert f'<b style="color:{T.team_color("NYK")}">NYK</b>' in out
+    assert f'<b style="color:{T.team_ink("NYK")}">NYK</b>' in out
     assert "<b" not in out.split("@")[1]
 
 
@@ -71,9 +71,9 @@ def test_tipoff_label_is_eastern_time():
 def test_matchup_html_marks_the_favourite_without_a_percentage():
     out = matchup.matchup_html("NYK", "BOS", 0.65)
     assert _text(out) == "NYK @ BOS"
-    assert f'<b style="color:{T.team_color("BOS")}">BOS</b>' in out
+    assert f'<b style="color:{T.team_ink("BOS")}">BOS</b>' in out
     away = matchup.matchup_html("NYK", "BOS", 0.30)
-    assert f'<b style="color:{T.team_color("NYK")}">NYK</b>' in away
+    assert f'<b style="color:{T.team_ink("NYK")}">NYK</b>' in away
     for p in (0.52, None, float("nan")):
         assert "<b" not in matchup.matchup_html("NYK", "BOS", p)
 

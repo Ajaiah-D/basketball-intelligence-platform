@@ -92,16 +92,16 @@ def compare_radar(axes: Sequence[str], sides: Sequence[RadarSide]) -> go.Figure:
                 "radialaxis": {
                     "range": [0, 100],
                     "tickvals": [25, 50, 75],
-                    "tickfont": {"color": T.MUTED, "size": 10},
-                    "gridcolor": T.GRID,
-                    "linecolor": T.GRID,
+                    "tickfont": {"color": T.CHART.MUTED, "size": 10},
+                    "gridcolor": T.CHART.GRID,
+                    "linecolor": T.CHART.GRID,
                     "angle": 90,
                     "tickangle": 90,
                 },
                 "angularaxis": {
-                    "tickfont": {"color": T.INK_2, "size": 12},
-                    "gridcolor": T.GRID,
-                    "linecolor": T.BASELINE,
+                    "tickfont": {"color": T.CHART.INK_2, "size": 12},
+                    "gridcolor": T.CHART.GRID,
+                    "linecolor": T.CHART.BASELINE,
                     "direction": "clockwise",
                     "rotation": 90,
                 },
@@ -153,7 +153,7 @@ def compare_bars(stats: Sequence[BarStat], sides: Sequence[BarSide]) -> go.Figur
                     text=[stat.texts[i]],
                     textposition="outside",
                     cliponaxis=False,
-                    textfont={"color": T.INK_2, "size": 12},
+                    textfont={"color": T.CHART.INK_2, "size": 12},
                     hovertemplate=stat.label
                     + ": "
                     + stat.texts[i]
@@ -172,7 +172,7 @@ def compare_bars(stats: Sequence[BarStat], sides: Sequence[BarSide]) -> go.Figur
             col=1,
         )
         fig.update_yaxes(
-            tickfont={"color": T.INK_2, "size": 12},
+            tickfont={"color": T.CHART.INK_2, "size": 12},
             fixedrange=True,
             showline=False,
             showgrid=False,
