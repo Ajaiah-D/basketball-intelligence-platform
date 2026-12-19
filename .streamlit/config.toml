@@ -26,7 +26,6 @@ dataframeHeaderBackgroundColor = "#2f3744"
 dataframeBorderColor = "#353e4b"
 
 [theme.light]
-base = "light"
 primaryColor = "#e2701f"
 backgroundColor = "#f3f5f8"
 secondaryBackgroundColor = "#ffffff"
@@ -36,3 +35,15 @@ dataframeBorderColor = "#e3e7ed"
 
 [browser]
 gatherUsageStats = false
+
+# No file watcher: on a change it unloads every module while other visitors'
+# pages are still importing them ("cannot import name 'config' from
+# 'dashboard.lib'"), and Community Cloud runs out of the system watches it
+# needs. New code arrives by a restart instead, which a push that changes this
+# file triggers; the stamp below makes every code change do so. To auto-reload
+# while developing: STREAMLIT_SERVER_FILE_WATCHER_TYPE=auto
+[server]
+fileWatcherType = "none"
+
+# Written by scripts/stamp_release.py.
+# App code: a522d52dad05

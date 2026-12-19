@@ -50,11 +50,17 @@ changes.
 
 ## Shipping a code change
 
-Push to `main`, wait for the Tests workflow to pass, then open the live app
-and check the change is there. Community Cloud is supposed to redeploy on
-every push, but this app has repeatedly kept serving the previous code
-(three times in September-October 2026). When that happens: share.streamlit.io,
-the app's **⋮** menu, **Reboot app**. A reboot also re-downloads the
+Run `python scripts/stamp_release.py` before committing, push to `main`, wait
+for the Tests workflow to pass, then open the live app and check the change is
+there. The stamp puts a fingerprint of the app's code in
+`.streamlit/config.toml`, because Community Cloud pulls every push but was only
+seen to restart the app for one that changes that file (its log, 2026-12-18);
+without a restart it can keep serving the previous code. The file watcher is
+off for the same reason: reloading modules in place broke pages that were
+loading at that moment.
+
+If the old code is still there after a few minutes: share.streamlit.io, the
+app's **⋮** menu, **Reboot app**. A reboot also re-downloads the
 warehouse. If reboots stop working, delete the app and recreate it from the
 same repo with the same secrets and custom subdomain.
 
