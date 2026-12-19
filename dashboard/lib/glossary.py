@@ -408,6 +408,70 @@ TERMS = {
 }
 
 
+# The Scouting tab's glossary, in the order it lists them: (heading, entries).
+SCOUTING: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "Play types",
+        (
+            ("Isolation", "One player takes his defender on alone while teammates clear out."),
+            ("Transition", "A fast break: attacking before the defense is set."),
+            (
+                "P&R ball-handler",
+                "Pick-and-roll: a teammate screens the ball-handler's defender, and the "
+                "ball-handler finishes the play himself.",
+            ),
+            (
+                "P&R roll man",
+                "The same play, finished by the teammate who set the screen, rolling to the "
+                "rim or stepping out to shoot.",
+            ),
+            ("Post-up", "Playing with his back to the basket, close in."),
+            ("Spot-up", "Waiting in a spot for a pass, then shooting or driving off the catch."),
+            ("Handoff", "Taking the ball straight out of a teammate's hands, usually on the run."),
+            ("Cut", "Running to the basket without the ball and getting a pass for a quick shot."),
+            ("Off-screen", "Running around teammates' screens, away from the ball, to get open."),
+        ),
+    ),
+    (
+        "Shot zones",
+        (
+            ("Rim", "Layups and dunks, inside the small arc under the basket."),
+            ("Paint (non-rim)", "The rest of the painted lane: floaters and short hooks."),
+            ("Mid-range", "Two-pointers from outside the paint."),
+            ("Corner threes", "Threes from either corner, the shortest three on the court."),
+            ("Above-the-break threes", "Every other three, around the top of the arc."),
+        ),
+    ),
+    (
+        "Reading the numbers",
+        (
+            (
+                "Points per play",
+                "Points scored each time a team finishes that kind of play. On defense it is "
+                "what opponents score, so lower is better.",
+            ),
+            (
+                "Percentile",
+                "How a team ranks in the league: 100 is first, 50 the middle, 0 last. It always "
+                "counts up toward better, on defense too.",
+            ),
+            (
+                "Defending cuts (or any play)",
+                "How well the team stops opponents on that play. A high percentile means "
+                "opponents score little on it.",
+            ),
+            ("Ball security", "Avoiding turnovers."),
+        ),
+    ),
+    (
+        "Who can punish a weakness",
+        tuple(
+            (k, TERMS[k]) for k in ("Real threat", "Star-dependent", "Latent", "Team-level threat")
+        ),
+    ),
+)
+
+
 def marked(label: str, term: str | None = None) -> dict:
     """Column-config kwargs for a jargon column: 'TS% ⓘ' plus hover text.
     `term` picks another entry's text when the label's own entry means

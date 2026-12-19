@@ -67,6 +67,93 @@ SKILL_NAMES = {
     "free_throws": "Free throws",
 }
 
+# What each skill is called as a strength or a weakness, by side. "Cut" alone
+# doesn't say whether a team scores on cuts or stops them; these do.
+SIDE_NAMES = {
+    "offense": {
+        "isolation": "Scoring in isolation",
+        "transition": "Scoring in transition",
+        "prballhandler": "P&R ball-handler scoring",
+        "prrollman": "P&R roll-man scoring",
+        "postup": "Scoring on post-ups",
+        "spotup": "Scoring on spot-ups",
+        "handoff": "Scoring on handoffs",
+        "cut": "Scoring on cuts",
+        "offscreen": "Scoring off screens",
+        "restricted_area": "Finishing at the rim",
+        "paint": "Making paint shots (non-rim)",
+        "mid_range": "Making mid-range shots",
+        "corner_three": "Making corner threes",
+        "above_break_three": "Making above-the-break threes",
+        "offensive_rebounding": "Offensive rebounding",
+        "turnovers": "Ball security",
+        "free_throws": "Scoring at the free throw line",
+    },
+    "defense": {
+        "isolation": "Defending isolations",
+        "transition": "Defending in transition",
+        "prballhandler": "Defending the P&R ball-handler",
+        "prrollman": "Defending the P&R roll man",
+        "postup": "Defending post-ups",
+        "spotup": "Defending spot-ups",
+        "handoff": "Defending handoffs",
+        "cut": "Defending cuts",
+        "offscreen": "Defending off-screen plays",
+        "restricted_area": "Defending the rim",
+        "paint": "Defending paint shots (non-rim)",
+        "mid_range": "Defending mid-range shots",
+        "corner_three": "Defending corner threes",
+        "above_break_three": "Defending above-the-break threes",
+        "offensive_rebounding": "Limiting offensive rebounds",
+        "turnovers": "Forcing turnovers",
+        "free_throws": "Limiting free throws",
+    },
+}
+
+# How each measured number reads, by (side, skill group) or, for the factors,
+# (side, skill). Defense numbers are what opponents did against the team.
+MEASURES = {
+    ("offense", "play_type"): "{v:.2f} points per play",
+    ("defense", "play_type"): "allow {v:.2f} points per play",
+    ("offense", "zone"): "make {v:.1f}%",
+    ("defense", "zone"): "opponents make {v:.1f}%",
+    ("offense", "offensive_rebounding"): "rebound {v:.1f}% of their own misses",
+    ("defense", "offensive_rebounding"): "opponents rebound {v:.1f}% of their misses",
+    ("offense", "turnovers"): "{v:.1f} turnovers per 100 plays",
+    ("defense", "turnovers"): "force {v:.1f} turnovers per 100 plays",
+    ("offense", "free_throws"): "{v:.1f} free throws made per 100 shots",
+    ("defense", "free_throws"): "allow {v:.1f} free throws per 100 shots",
+}
+
+
+def side_name(side: str, skill: str) -> str:
+    return SIDE_NAMES[side].get(skill, SKILL_NAMES.get(skill, skill))
+
+
+def league_efficiency(style: pd.DataFrame) -> dict[tuple[str, str], float]:
+    """The league's efficiency per (side, skill) for one season's style
+    frame: weighted by possessions or attempts where a skill has them, as
+    game_collisions does, and the plain team average for the factors."""
+    out: dict[tuple[str, str], float] = {}
+    for (side, skill), rows in style.dropna(subset=["efficiency"]).groupby(["side", "skill"]):
+        volume = rows["volume"].fillna(0)
+        out[(str(side), str(skill))] = float(
+            (rows["efficiency"] * volume).sum() / volume.sum()
+            if volume.sum() > 0
+            else rows["efficiency"].mean()
+        )
+    return out
+
+
+def measure_text(side: str, group: str, skill: str, value: float, league: float) -> str:
+    """The number behind a strength or weakness, beside the league's:
+    "allow 1.17 points per play (league 1.28)"."""
+    form = MEASURES[(side, skill if group == "factor" else group)]
+    decimals = 2 if group == "play_type" else 1
+    unit = "%" if "%" in form else ""
+    return f"{form.format(v=value)} (league {league:.{decimals}f}{unit})"
+
+
 # Skills with player-level data for the personnel check, by direction.
 PERSONNEL_SKILLS = {
     "their_offense": set(SKILL_NAMES) - {"turnovers"},

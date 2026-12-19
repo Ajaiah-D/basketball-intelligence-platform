@@ -69,6 +69,7 @@ def diagnosis_warehouse(tmp_path):
                 "team": label[-3:],
                 "team_label": label,
                 "games_played": 20 + pid,
+                "minutes": 30.0 * 60,
                 "minutes_per_game": 30.0,
                 "points_per_game": 10.0 + pid,
                 "rebounds_per_game": 5.0,

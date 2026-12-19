@@ -23,6 +23,8 @@ _BAR_ROW_PX = 56
 _BAR_LEGEND_PX = 44
 # Headroom right of the longer bar so its printed value is never clipped.
 _BAR_HEADROOM = 1.45
+# The percentile rows print more ("-18.9 · 100th"), which has to fit on a phone.
+_BAR_HEADROOM_FULL = 1.75
 
 
 class RadarSide(NamedTuple):
@@ -111,14 +113,19 @@ def compare_radar(axes: Sequence[str], sides: Sequence[RadarSide]) -> go.Figure:
     return fig
 
 
-def compare_bars(stats: Sequence[BarStat], sides: Sequence[BarSide]) -> go.Figure:
+def compare_bars(
+    stats: Sequence[BarStat], sides: Sequence[BarSide], full: float | None = None
+) -> go.Figure:
     """The per-game line, one row per stat with a bar for each player.
 
     Stats don't share a unit (points, steals, a percentage), so each row
     has its own scale: bars start at zero and are drawn against the larger
     of the two values, and the printed value is the number to read. A
     row's bars are in proportion to each other, but rows are not comparable
-    to one another, and nothing marks the larger value."""
+    to one another, and nothing marks the larger value.
+
+    With `full` set, every row shares one scale from 0 to `full` instead: the
+    percentile views pass 100, so their rows do compare with each other."""
     if not stats or not sides:
         return _empty("No stats to compare")
     fig = make_subplots(
@@ -138,7 +145,7 @@ def compare_bars(stats: Sequence[BarStat], sides: Sequence[BarSide]) -> go.Figur
     )
     for row, stat in enumerate(stats, start=1):
         known = [v for v in stat.values if v is not None]
-        top = max(known, default=0.0) or 1.0
+        top = full or max(known, default=0.0) or 1.0
         for i, side in enumerate(sides):
             value = stat.values[i]
             fig.add_trace(
@@ -165,7 +172,7 @@ def compare_bars(stats: Sequence[BarStat], sides: Sequence[BarSide]) -> go.Figur
                 col=1,
             )
         fig.update_xaxes(
-            range=[0, top * _BAR_HEADROOM],
+            range=[0, top * (_BAR_HEADROOM_FULL if full else _BAR_HEADROOM)],
             visible=False,
             fixedrange=True,
             row=row,

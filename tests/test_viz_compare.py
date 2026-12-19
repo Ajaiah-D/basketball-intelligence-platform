@@ -73,5 +73,12 @@ def test_each_row_is_scaled_to_its_own_stat_from_zero():
     assert fig.data[3].x[0] == 0
 
 
+def test_bars_on_one_scale_share_it_across_rows():
+    sides = [vc.BarSide("A", "#112233"), vc.BarSide("B", T.ACCENT)]
+    fig = vc.compare_bars(_stats(), sides, full=100)
+    assert fig.layout.xaxis.range == fig.layout.xaxis2.range
+    assert fig.layout.xaxis.range[1] > 100
+
+
 def test_bars_with_nothing_to_show_say_so():
     assert not vc.compare_bars([], [vc.BarSide("A", "#112233")]).data

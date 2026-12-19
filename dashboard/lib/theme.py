@@ -557,6 +557,7 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
                 background: {rgba(INK, 0.35)}; }}
 .bip-pct-num {{ white-space: nowrap; color: {MUTED}; font-size: .82rem; }}
 .bip-pct-num b {{ color: {INK}; }}
+.bip-pct-raw {{ grid-column: 1 / -1; color: {MUTED}; font-size: .8rem; }}
 .st-key-sched_dayview:has(.bip-flags) {{ max-width: 920px; }}
 .bip-flags td {{ vertical-align: middle; white-space: nowrap; }}
 .bip-flags tr.bip-flag-first td {{ border-top: 1px solid {BASELINE}; }}

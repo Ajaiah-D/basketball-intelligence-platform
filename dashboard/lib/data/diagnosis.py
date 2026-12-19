@@ -236,7 +236,8 @@ def _guarded(alias: str, has: set[str], columns: tuple[str, ...]) -> list[str]:
 
 def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
     """Every player in `season` with min_games+ games and each stat the
-    player scatter offers, under mart_player_season's names, plus team (his
+    player scatter offers, under mart_player_season's names, plus minutes
+    (the season's total, for the Compare tab's floor), team (his
     last) and team_label (every team, "CHI → BOS"),
     SCATTER_DEFENSE_COLUMNS from mart_player_defense and
     SCATTER_SCORING_COLUMNS from mart_player_scoring.
@@ -271,6 +272,7 @@ def league_player_rows(season: str, min_games: int) -> pd.DataFrame:
             s.team,
             s.team_label,
             s.games_played,
+            s.minutes,
             s.minutes_per_game,
             s.points_per_game,
             s.rebounds_per_game,

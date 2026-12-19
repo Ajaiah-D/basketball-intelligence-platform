@@ -229,7 +229,8 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   lacks is left out with a note. A click on a row opens that player. *Compare* opens on the player you have open,
   or the season's top scorers when nobody is. It sets two player-seasons from any era side by
   side: a percentile radar, with each player ranked against his own season's
-  qualified players, plus per-game bars. *Scatter* plots any two player stats
+  qualified players, plus per-game bars; or Scoring, Advanced and Defense
+  (defender tracking, hustle stats, on/off) as paired percentile bars. *Scatter* plots any two player stats
   for a season, with a minimum-games and team filter; the Defense section's
   stats (fouls per 36 included) and fouls drawn per 36 (2005-06 on) are
   offered for the seasons their source covers
@@ -248,7 +249,7 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   diet against the league, and who runs each play type most), its strengths,
   and a Weaknesses table: each place it ranks in the league's bottom third on
   defense or ball security, and which teams are likely able to punish it
-  (pick a weak spot to see the teams and their players), labelled Real threat, Star-dependent, Latent or Team-level threat from a
+  (pick one to see the teams and their players), labelled Real threat, Star-dependent, Latent or Team-level threat from a
   team check (they do it often and well) and a personnel check (capable
   players in their current rotation). It is the one place on the site with
   labels and likelihood sentences, shown beside the numbers behind them.

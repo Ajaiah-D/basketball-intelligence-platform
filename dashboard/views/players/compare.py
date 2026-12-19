@@ -3,6 +3,11 @@ era. A radar of eight percentiles (each player ranked among the qualified
 players of his own season, so a 1996 season and a 2026 season sit on the
 same footing) and the per-game line side by side.
 
+Overview is those two. Scoring, Advanced and Defense swap them for that
+group's stats as paired percentile bars, with each raw number printed beside
+its bar, ranked the way the Player tab ranks them: among the season's players
+over the minutes floor.
+
 The tab shows numbers and never calls a winner. Each side is one searchable
 box of every player in the warehouse (named with his career span) and,
 beside it, a box of that player's seasons. With nobody chosen the tab opens on the
@@ -22,13 +27,18 @@ from typing import NamedTuple
 import pandas as pd
 import streamlit as st
 
+from core.constants import ON_OFF_FIRST_SEASON
 from core.fmt import ordinal
 from dashboard.lib import glossary, viz, viz_compare
 from dashboard.lib import state as shared_state
 from dashboard.lib import theme as T
+from dashboard.lib.advanced_metrics import minutes_floor
 from dashboard.lib.data import diagnosis, seasons
+from dashboard.lib.defense_metrics import FOULS_ROLE_NOTE, ON_OFF_THRESHOLD_NOTE
+from dashboard.lib.stats import percentile_of
+from dashboard.lib.widget_state import choice
 from dashboard.views.players.player import picked_player
-from dashboard.views.players.scatter import METRICS, format_value
+from dashboard.views.players.scatter import LOWER_IS_BETTER, METRICS, format_value
 from dashboard.views.players.search import PLAYER_ID_KEY, career_labels, choose_player
 
 # Each side's player box (a player_id) and season box.
@@ -44,7 +54,8 @@ A_SYNCED_KEY = "players_compare_a_synced"
 # Side B's boxes, which the page keeps as they were while another tab is
 # open (table.keep_filters). Side A's aren't kept: it follows the page's
 # player instead.
-KEPT_KEYS = [B_KEY, B_SEASON_KEY]
+VIEW_KEY = "players_compare_view"
+KEPT_KEYS = [B_KEY, B_SEASON_KEY, VIEW_KEY]
 # Fewer spokes than this is a line or a wedge, not a shape to compare.
 MIN_SPOKES = 3
 
@@ -90,6 +101,86 @@ STAT_LINE = (
     ("TS%", "true_shooting_pct"),
     ("MIN", "minutes_per_game"),
 )
+
+
+OVERVIEW = "Overview"
+# The other views: each is a set of scatter.METRICS keys, in row order.
+STAT_GROUPS: dict[str, tuple[str, ...]] = {
+    "Scoring": (
+        "points_per_game",
+        "true_shooting_pct",
+        "effective_fg_pct",
+        "threes_made_per_game",
+        "three_point_attempt_rate",
+        "free_throw_rate",
+        "fouls_drawn_per_36",
+        "usage_pct",
+    ),
+    "Advanced": (
+        "assist_pct",
+        "turnover_pct",
+        "rebound_pct",
+        "usage_pct",
+        "game_score",
+        "player_impact_estimate",
+        "plus_minus",
+        "minutes_per_game",
+    ),
+    "Defense": (
+        "on_court_def_rating",
+        "def_on_minus_off",
+        "d_fg_pct_diff",
+        "rim_fg_pct",
+        "contested_per_36",
+        "deflections_per_36",
+        "steal_pct",
+        "block_pct",
+        "charges_per_36",
+        "loose_balls_per_36",
+        "box_outs_per_36",
+        "fouls_per_36",
+    ),
+}
+VIEWS = (OVERVIEW, *STAT_GROUPS)
+# Ranked by how much, which says nothing about how well.
+VOLUME_STATS = (
+    "three_point_attempt_rate",
+    "usage_pct",
+    "minutes_per_game",
+)
+
+
+class Ranked(NamedTuple):
+    """One player-season's stats for a view: each column's value and its
+    percentile (both None when he has no value, the percentile alone None
+    when he is under the season's minutes floor), and that floor."""
+
+    values: dict[str, float | None]
+    percentiles: dict[str, float | None]
+    floor: int
+    under_floor: bool
+
+
+def ranked_stats(season: str, player_id: int, columns: tuple[str, ...]) -> Ranked:
+    """`columns` for one player-season, ranked among that season's players
+    over the minutes floor: the Player tab's pool, so the two tabs agree."""
+    rows = diagnosis.league_player_rows(season, 1)
+    floor = minutes_floor(rows)
+    pool = rows[rows["minutes"] >= floor]
+    mine = rows[rows["player_id"] == player_id]
+    me = mine.iloc[0] if len(mine) else None
+    under = me is None or me["minutes"] < floor
+    values: dict[str, float | None] = {}
+    percentiles: dict[str, float | None] = {}
+    for column in columns:
+        value = None if me is None or pd.isna(me[column]) else float(me[column])
+        values[column] = value
+        percentiles[column] = (
+            None
+            if value is None or under
+            else percentile_of(pool[column], value, column not in LOWER_IS_BETTER)
+        )
+    return Ranked(values, percentiles, floor, under)
 
 
 def available_axes(rows: list[pd.Series]) -> tuple[list[RadarAxis], dict[str, list[str]]]:
@@ -345,6 +436,74 @@ def _stat_line(rows: list[pd.Series], colors: list[str]) -> None:
     _key_row([(label, glossary.TERMS[METRICS[column].term]) for label, column in STAT_LINE])
 
 
+def _bar_text(column: str, side: Ranked) -> str:
+    value, pct = side.values[column], side.percentiles[column]
+    if value is None:
+        return "-"
+    shown = format_value(column, value)
+    return shown if pct is None else f"{shown} · {ordinal(round(pct))}"
+
+
+def _labels(columns: list[str]) -> str:
+    return ", ".join(METRICS[c].label for c in columns)
+
+
+def _group(view: str, rows: list[pd.Series], colors: list[str]) -> None:
+    """One of STAT_GROUPS as paired percentile bars, in two columns. A stat
+    neither side has is left out and named below; one only one side has
+    stays, with a dash for the other."""
+    _section(view)
+    columns = STAT_GROUPS[view]
+    ranked = [ranked_stats(str(r["season"]), int(r["player_id"]), columns) for r in rows]
+    shown = [c for c in columns if any(side.values[c] is not None for side in ranked)]
+    if not shown:
+        st.info(f"No {view.lower()} stats exist for either of these seasons.")
+        return
+    sides = [viz_compare.BarSide(_name(r), c) for r, c in zip(rows, colors, strict=True)]
+    half = (len(shown) + 1) // 2
+    for box, part in zip(st.columns(2), (shown[:half], shown[half:]), strict=True):
+        if not part:
+            continue
+        stats = [
+            viz_compare.BarStat(
+                METRICS[c].label,
+                [side.percentiles[c] for side in ranked],
+                [_bar_text(c, side) for side in ranked],
+            )
+            for c in part
+        ]
+        fig = viz_compare.compare_bars(stats, sides, full=100)
+        # The names above the views are the key; a legend per column would
+        # wrap differently in each and push their rows out of line.
+        fig.update_layout(showlegend=False, margin_t=4)
+        box.plotly_chart(fig, config=viz.PLOTLY_CONFIG, width="stretch")
+
+    floors = {str(r["season"]): side.floor for r, side in zip(rows, ranked, strict=True)}
+    who = ", ".join(f"{floor}+ minutes in {season}" for season, floor in floors.items())
+    notes = [
+        "Each bar is a percentile, so longer always ranks higher; the text is the stat, "
+        f"then the percentile. Ranked among players with {who}."
+    ]
+    flipped = [c for c in shown if c in LOWER_IS_BETTER]
+    if flipped:
+        notes.append(f"Flipped, since lower is better: {_labels(flipped)}.")
+    volume = [c for c in shown if c in VOLUME_STATS]
+    if volume:
+        notes.append(f"For {_labels(volume)}, longer means more, not better.")
+    if "fouls_per_36" in shown:
+        notes.append(FOULS_ROLE_NOTE)
+    for row, side in zip(rows, ranked, strict=True):
+        if side.under_floor:
+            notes.append(f"{_name(row)} is under the minutes floor, so his stats aren't ranked.")
+        missing = [c for c in columns if side.values[c] is None]
+        if missing:
+            notes.append(f"Not available for {_name(row)}: {_labels(missing)}.")
+        if "def_on_minus_off" in missing and str(row["season"]) >= ON_OFF_FIRST_SEASON:
+            notes.append(ON_OFF_THRESHOLD_NOTE)
+    st.caption(" ".join(dict.fromkeys(notes)))
+    _key_row([(METRICS[c].label, glossary.TERMS[METRICS[c].term]) for c in shown])
+
+
 def render_compare() -> None:
     """The Compare tab."""
     if not diagnosis.percentiles_available():
@@ -376,6 +535,19 @@ def render_compare() -> None:
     b_head.markdown(_who(b_row, colors[1]), unsafe_allow_html=True)
     if a_pick == b_pick:
         st.caption("Both sides are the same player-season. Pick another to compare.")
+
+    view = choice(VIEW_KEY, VIEWS)
+    # required: a click on the chosen view keeps it rather than clearing it.
+    st.segmented_control(
+        "Stats to compare",
+        VIEWS,
+        required=True,
+        key=VIEW_KEY,
+        label_visibility="collapsed",
+    )
+    if view != OVERVIEW:
+        _group(view, rows, colors)
+        return
 
     radar, line = st.columns(2)
     with radar:

@@ -43,15 +43,6 @@ PCTILE_KEY = (
     "The 83rd percentile beats 83% of teams, about 6th of 30. The line in each bar marks the middle."
 )
 
-# What a factor is called in Strengths, by side: on defense "turnovers" means
-# forcing them, and the rebound and free-throw factors mean limiting them.
-FACTOR_NAMES = {
-    ("offense", "turnovers"): "Ball security",
-    ("defense", "turnovers"): "Forcing turnovers",
-    ("defense", "offensive_rebounding"): "Limiting offensive rebounds",
-    ("defense", "free_throws"): "Limiting free throws",
-}
-
 
 def _pick_team(standings: pd.DataFrame) -> pd.Series:
     names = standings["team_name"].tolist()
@@ -124,9 +115,10 @@ def _identity(
     st.caption(PLAY_TYPE_NOTE)
 
 
-def pctile_bar(name: str, pctile: float, n_teams: int) -> str:
+def pctile_bar(name: str, pctile: float, n_teams: int, measured: str = "") -> str:
     """One labelled bar: the name, a bar filled to the percentile with a tick
-    at the league middle, and "83rd pct · 6th of 30"."""
+    at the league middle, "83rd pct · 6th of 30", and under it the measured
+    number the percentile comes from."""
     p = max(0.0, min(100.0, float(pctile)))
     rank = sc.league_rank(p, n_teams)
     return (
@@ -134,24 +126,31 @@ def pctile_bar(name: str, pctile: float, n_teams: int) -> str:
         f'<span class="bip-pct-num"><b>{ordinal(round(p))}</b> pct · {ordinal(rank)} of {n_teams}'
         "</span>"
         f'<span class="bip-pct-track"><span class="bip-pct-fill" style="width:{p:.0f}%"></span>'
-        '<span class="bip-pct-mid"></span></span></div>'
+        '<span class="bip-pct-mid"></span></span>'
+        + (f'<span class="bip-pct-raw">{html.escape(measured)}</span>' if measured else "")
+        + "</div>"
     )
 
 
 def _strengths(style: pd.DataFrame, team_id: int) -> None:
     section("Strengths", "The team's best skills by league percentile.")
     n_teams = int(style["team_id"].nunique())
+    league = sc.league_efficiency(style)
     cols = st.columns(2)
     for col, side, title in (
-        (cols[0], "offense", "On offense"),
-        (cols[1], "defense", "On defense"),
+        (cols[0], "offense", "On offense: what they do well"),
+        (cols[1], "defense", "On defense: what they stop well"),
     ):
         top = sc.strengths(style, team_id, side)
         rows = [f"<b>{title}</b>"]
         r: Any  # itertuples() rows: pandas-stubs types each field as any scalar
         for r in top.itertuples():
-            shown = FACTOR_NAMES.get((side, r.skill), _name(r.skill))
-            rows.append(pctile_bar(shown, r.efficiency_pctile, n_teams))
+            measured = sc.measure_text(
+                side, r.skill_group, r.skill, r.efficiency, league[(side, r.skill)]
+            )
+            rows.append(
+                pctile_bar(sc.side_name(side, r.skill), r.efficiency_pctile, n_teams, measured)
+            )
         col.markdown("".join(rows), unsafe_allow_html=True)
     st.caption(PCTILE_KEY)
 
@@ -243,6 +242,7 @@ def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dic
     style = data.team_style(season)
     skills = data.player_skill(season)
     rot = _rotation(season, path, version)
+    league = sc.league_efficiency(style)
     out: list[dict[str, Any]] = []
     w: Any  # itertuples() rows: pandas-stubs types each field as any scalar
     for w in sc.weaknesses(style, team_id).itertuples():
@@ -255,6 +255,9 @@ def _beware_data(season: str, team_id: int, path: str, version: int) -> list[dic
                 "direction": str(w.direction),
                 "our_side": str(w.our_side),
                 "our_pctile": float(w.our_pctile),
+                "measured": sc.measure_text(
+                    w.our_side, w.skill_group, w.skill, w.our_value, league[(w.our_side, w.skill)]
+                ),
                 "shown": p[p["label"] != sc.NONE].reset_index(drop=True),
             }
         )
@@ -268,7 +271,7 @@ def is_leak(direction: str, skill: str) -> bool:
 
 
 def _leak_name(w: dict[str, Any]) -> str:
-    return "Ball security" if w["skill"] == "turnovers" else _name(w["skill"])
+    return sc.side_name(w["our_side"], w["skill"])
 
 
 def weakness_table(leaks: list[dict[str, Any]], n_teams: int) -> pd.DataFrame:
@@ -276,7 +279,8 @@ def weakness_table(leaks: list[dict[str, Any]], n_teams: int) -> pd.DataFrame:
     percentile stays a number so the grid can draw it as a bar."""
     return pd.DataFrame(
         {
-            "Weak spot": [_leak_name(w) for w in leaks],
+            "Struggles with": [_leak_name(w) for w in leaks],
+            "Measured": [w["measured"][:1].upper() + w["measured"][1:] for w in leaks],
             "Your percentile": [round(w["our_pctile"]) for w in leaks],
             "League rank": [
                 f"{ordinal(sc.league_rank(w['our_pctile'], n_teams))} of {n_teams}" for w in leaks
@@ -288,6 +292,7 @@ def weakness_table(leaks: list[dict[str, Any]], n_teams: int) -> pd.DataFrame:
 
 PCTILE_BAR = st.column_config.ProgressColumn(
     help="100 = best in the league, 50 = middle, 0 = worst.",
+    width="small",
     format="%.0f",
     min_value=0,
     max_value=100,
@@ -314,7 +319,11 @@ def detail_table(w: dict[str, Any]) -> pd.DataFrame:
 
 
 def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
-    section("Weaknesses", "Pick a weak spot below the table to see who can punish it.")
+    section(
+        "Weaknesses",
+        "Where the team ranks in the league's bottom third. Pick one below the table to see "
+        "who can punish it.",
+    )
     if not (style["team_id"] == team_id).any():
         st.markdown("No scouting rows for this team this season.")
         return
@@ -348,6 +357,14 @@ def _beware(season: str, style: pd.DataFrame, team_id: int) -> None:
     )
 
 
+def _glossary() -> None:
+    """The tab's terms behind one button, so they're there without taking room."""
+    with st.popover("Glossary", icon=":material/menu_book:", width="stretch"):
+        for heading, entries in glossary.SCOUTING:
+            lines = "\n".join(f"- **{term}:** {text}" for term, text in entries)
+            st.markdown(f"**{heading}**\n\n{lines}")
+
+
 def render_scouting(season: str, standings: pd.DataFrame) -> None:
     """The Scouting tab for one team-season."""
     if not data.scouting_available():
@@ -356,7 +373,11 @@ def render_scouting(season: str, standings: pd.DataFrame) -> None:
     if season < SCOUTING_FIRST_SEASON:
         st.info(f"Scouting data starts in {SCOUTING_FIRST_SEASON}. Pick a later season.")
         return
-    row = _pick_team(standings)
+    pick_col, glossary_col = st.columns([5, 1])
+    with pick_col:
+        row = _pick_team(standings)
+    with glossary_col:
+        _glossary()
     team_id, team = int(row["team_id"]), str(row["team"])
     style = data.team_style(season)
     if style.empty:

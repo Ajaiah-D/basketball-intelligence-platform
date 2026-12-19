@@ -10,13 +10,13 @@ import pandas as pd
 from streamlit.testing.v1 import AppTest
 
 from core.fmt import ordinal
+from dashboard.lib import scouting as sc
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule as schedule_data
 from dashboard.lib.scouting import league_rank
 from dashboard.views.teams.common import TEAMS_TAB_KEY
 from dashboard.views.teams.scouting import (
     COLLISION_CAPTION,
-    FACTOR_NAMES,
     NO_COLLISIONS,
     UPCOMING_DAYS,
     _upcoming_games,
@@ -79,7 +79,7 @@ def test_scouting_tab_waits_for_a_warehouse_without_the_marts(tmp_path):
 LABELS = ("Real threat", "Star-dependent", "Latent", "Team-level threat")
 
 
-LEAK_COLUMNS = ["Weak spot", "Your percentile", "League rank", "Who can punish it"]
+LEAK_COLUMNS = ["Struggles with", "Measured", "Your percentile", "League rank", "Who can punish it"]
 
 
 def test_scouting_tab_has_one_weaknesses_table_and_no_dropdowns(con):
@@ -104,6 +104,7 @@ def _weak(skill, direction, pctile, shown):
         "direction": direction,
         "our_side": "defense" if direction == "their_offense" else "offense",
         "our_pctile": pctile,
+        "measured": "allow 1.20 points per play (league 1.10)",
         "shown": shown,
     }
 
@@ -125,10 +126,11 @@ def test_weakness_table_names_ball_security_and_summarises_the_threats():
         _weak("turnovers", "their_defense", 30.0, _shown([])),
     ]
     df = weakness_table(leaks, 30)
+    allow = "Allow 1.20 points per play (league 1.10)"
     assert list(df.columns) == LEAK_COLUMNS
     assert df.values.tolist() == [
-        ["Transition", 23, "23rd of 30", "Real threat: T0 · Latent: 1 team"],
-        ["Ball security", 30, "21st of 30", "None right now"],
+        ["Defending in transition", allow, 23, "23rd of 30", "Real threat: T0 · Latent: 1 team"],
+        ["Ball security", allow, 30, "21st of 30", "None right now"],
     ]
 
 
@@ -364,7 +366,8 @@ def test_scouting_tab_says_so_when_no_upcoming_game_lines_up(con):
     at = _scouting_app("2024-25")  # a finished season has no upcoming games
     assert NO_COLLISIONS in _text(at)
     assert "Coming up: plays that line up" not in _text(at)
-    assert "Real threat:" not in _text(at)
+    # The glossary's own entry is the only place the label gets a colon.
+    assert "Real threat:" not in _text(at).replace("**Real threat:**", "")
 
 
 def test_identity_notes_that_play_types_are_season_totals(con):
@@ -373,12 +376,12 @@ def test_identity_notes_that_play_types_are_season_totals(con):
 
 
 def test_strengths_name_factors_by_side(con):
-    assert FACTOR_NAMES == {
-        ("offense", "turnovers"): "Ball security",
-        ("defense", "turnovers"): "Forcing turnovers",
-        ("defense", "offensive_rebounding"): "Limiting offensive rebounds",
-        ("defense", "free_throws"): "Limiting free throws",
-    }
+    assert sc.side_name("offense", "turnovers") == "Ball security"
+    assert sc.side_name("defense", "turnovers") == "Forcing turnovers"
+    assert sc.side_name("offense", "cut") == "Scoring on cuts"
+    assert sc.side_name("defense", "cut") == "Defending cuts"
+    for names in sc.SIDE_NAMES.values():
+        assert set(names) == set(sc.SKILL_NAMES)
     at = _scouting_app("2024-25")
     names = [
         n for m in at.markdown for n in re.findall(r'class="bip-pct"><span>(.*?)</span>', m.value)
@@ -386,6 +389,9 @@ def test_strengths_name_factors_by_side(con):
     assert names
     # turnovers is renamed on both sides, so the bare name never shows
     assert "Turnovers" not in names, names
+    # and a bare play type never does: it wouldn't say which side it is about
+    assert not set(names) & (set(sc.SKILL_NAMES.values()) - {"Offensive rebounding"}), names
+    assert any("(league " in m.value for m in at.markdown)
     assert any("How to read a percentile" in c.value for c in at.caption)
 
 
@@ -396,3 +402,41 @@ def test_identity_names_who_runs_each_play_most(con):
     assert len(identity) == 1
     assert "League avg %" in identity[0].columns
     assert not any("Who carries it" in f.columns for f in frames)
+
+
+def test_the_number_behind_a_skill_says_which_side_it_measures():
+    assert (
+        sc.measure_text("defense", "play_type", "cut", 1.169, 1.284)
+        == "allow 1.17 points per play (league 1.28)"
+    )
+    assert (
+        sc.measure_text("defense", "zone", "restricted_area", 61.12, 65.8)
+        == "opponents make 61.1% (league 65.8%)"
+    )
+    assert (
+        sc.measure_text("offense", "factor", "turnovers", 13.4, 13.37)
+        == "13.4 turnovers per 100 plays (league 13.4)"
+    )
+
+
+def test_league_efficiency_is_weighted_by_possessions_where_there_are_some():
+    style = pd.DataFrame(
+        {
+            "side": ["defense"] * 4,
+            "skill": ["cut", "cut", "turnovers", "turnovers"],
+            "efficiency": [1.0, 2.0, 10.0, 14.0],
+            "volume": [300.0, 100.0, None, None],
+        }
+    )
+    league = sc.league_efficiency(style)
+    assert league[("defense", "cut")] == 1.25
+    assert league[("defense", "turnovers")] == 12.0
+
+
+def test_the_glossary_defines_every_play_type_on_the_tab(con):
+    at = _scouting_app("2024-25")
+    text = _text(at)
+    for skill in ("isolation", "transition", "postup", "spotup", "handoff", "cut", "offscreen"):
+        assert f"**{sc.SKILL_NAMES[skill]}:**" in text
+    for label in LABELS:
+        assert f"**{label}:**" in text

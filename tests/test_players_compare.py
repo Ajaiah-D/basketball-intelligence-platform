@@ -18,8 +18,10 @@ from streamlit.testing.v1 import AppTest
 from core import paths
 from dashboard.lib import glossary
 from dashboard.lib import theme as T
+from dashboard.lib.advanced_metrics import minutes_floor
 from dashboard.lib.data import core as data_core
-from dashboard.lib.data import diagnosis, seasons
+from dashboard.lib.data import diagnosis, players, seasons
+from dashboard.lib.defense_metrics import DEFENSE_METRICS, defense_percentiles
 from dashboard.views.players import compare, search
 
 SCRIPT = """
@@ -738,6 +740,76 @@ def test_the_page_carries_the_hovers(con):
     html = " ".join(m.value for m in at.markdown)
     for term in ("Player percentile", "PTS", "MIN", "TS%"):
         assert glossary.TERMS[term][:30] in html
+
+
+# --- The Scoring, Advanced and Defense views ----------------------------------
+
+
+def _open_view(at: AppTest, view: str) -> AppTest:
+    at.button_group(key=compare.VIEW_KEY).set_value(view).run()
+    assert not at.exception, at.exception
+    return at
+
+
+@pytest.mark.parametrize("view", list(compare.STAT_GROUPS))
+def test_each_view_swaps_the_radar_for_its_stats(con, view):
+    at = _open_view(_app(), view)
+    assert not _radars(at)
+    drawn = {t["y"][0] for c in _charts(at, "bar") for t in c["data"]}
+    labels = {compare.METRICS[c].label for c in compare.STAT_GROUPS[view]}
+    assert drawn and drawn <= labels
+    # Percentiles: every bar sits on the 0-100 scale.
+    assert all(0 <= t["x"][0] <= 100 for c in _charts(at, "bar") for t in c["data"])
+
+
+def test_every_group_stat_has_a_label_and_a_glossary_term():
+    for columns in compare.STAT_GROUPS.values():
+        for column in columns:
+            assert compare.METRICS[column].term in glossary.TERMS
+
+
+def test_defense_ranks_match_the_player_tab(con):
+    """The two tabs show the same stat for the same player: one percentile."""
+    (season,) = con.execute("select max(season) from main_marts.mart_player_defense").fetchone()
+    pool = players.player_defense(season)
+    floor = minutes_floor(pool)
+    ranked_pool = pool[pool["minutes"] >= floor]
+    assert len(ranked_pool)
+    for _, me in ranked_pool.head(5).iterrows():
+        theirs = {
+            DEFENSE_METRICS[label][0]: pct for label, pct, _ in defense_percentiles(me, ranked_pool)
+        }
+        mine = compare.ranked_stats(season, int(me["player_id"]), compare.STAT_GROUPS["Defense"])
+        shared = set(theirs) & set(mine.percentiles)
+        assert shared
+        for column in shared:
+            assert mine.percentiles[column] == pytest.approx(theirs[column]), column
+
+
+def test_a_player_under_the_minutes_floor_shows_numbers_without_a_rank(con):
+    (season,) = con.execute("select max(season) from main_marts.mart_player_season").fetchone()
+    pid = con.execute(
+        "select player_id from main_marts.mart_player_season where season = ? "
+        "order by minutes, player_id limit 1",
+        [season],
+    ).fetchone()[0]
+    ranked = compare.ranked_stats(season, pid, ("points_per_game", "steal_pct"))
+    assert ranked.under_floor
+    assert ranked.values["points_per_game"] is not None
+    assert set(ranked.percentiles.values()) == {None}
+
+
+def test_a_season_before_tracking_names_what_it_lacks(con):
+    at = _app()
+    pid, season = con.execute(
+        "select player_id, season from main_marts.mart_player_percentiles "
+        "where season < '2013-14' and is_qualified "
+        "order by season desc, points_per_game desc limit 1"
+    ).fetchone()
+    _pick(season, pid, at, compare.A_KEY)
+    _open_view(at, "Defense")
+    caption = _caption(at)
+    assert "Not available for" in caption and "Deflections/36" in caption
 
 
 @pytest.fixture
