@@ -83,3 +83,8 @@ def test_team_ink_darkens_team_colours_only_on_the_light_theme():
     c = T.team_color("LAL")
     ink = T.team_ink("LAL")
     assert ink.startswith("light-dark(#") and ink.endswith(f", {c})")
+
+
+def test_the_app_menu_is_not_hidden():
+    """The menu is the only place a visitor can switch between light and dark."""
+    assert "MainMenu" not in T.CSS

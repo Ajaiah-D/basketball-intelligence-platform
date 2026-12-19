@@ -202,7 +202,8 @@ CSS = f"""
 @import url('{FONTS_URL}');
 {TOKEN_CSS}
 /* ---- global chrome ---- */
-#MainMenu, footer {{ visibility: hidden; }}
+/* The app menu stays visible: it holds the System / Light / Dark switch. */
+footer {{ visibility: hidden; }}
 /* ---- top bar: brand on the left, page links centred ---- */
 header[data-testid="stHeader"] {{ background: {SIDEBAR}; border-bottom: 1px solid {BORDER};
                                    height: 3.25rem; }}
@@ -210,10 +211,15 @@ header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
   content: "\\1F3C0  BASKETBALL IQ"; white-space: pre; align-self: center;
   font-family: {DISPLAY_FONT}; font-weight: 800; font-size: 1.3rem; letter-spacing: .03em;
   color: {INK}; margin: 0 1.5rem 0 .25rem; }}
-/* Centred on the page, not on the space between brand and menu: the right
-   padding matches the brand's width less the menu's, about 150px. */
-[data-testid="stTopNav"] {{ justify-content: center; padding-right: 150px; }}
-[data-testid="stTopNav"] a {{ padding: 0 .8rem; height: 3.25rem; display: flex; align-items: center;
+/* The brand takes room Streamlit doesn't know about, so the rest of the bar
+   has to shrink to what's left, or the app menu (the theme switch) is pushed
+   off the right edge. The right side is at least as wide as the brand, which
+   keeps the links centred on the page. */
+[data-testid="stToolbar"]::before {{ flex: none; }}
+[data-testid="stToolbar"] > div {{ flex: 1 1 0; min-width: 0; width: auto; }}
+[data-testid="stTopNav"] {{ justify-content: center; }}
+[data-testid="stTopNav"] + div {{ min-width: 186px; justify-content: flex-end; }}
+[data-testid="stTopNav"] a {{ padding: 0 .55rem; height: 3.25rem; display: flex; align-items: center;
                               font-weight: 600; color: {INK_2}; border-radius: 0; }}
 [data-testid="stTopNav"] a:hover {{ color: {INK}; background: {rgba(INK, 0.06)}; }}
 [data-testid="stTopNav"] a[aria-current="page"] {{ color: {INK};
@@ -600,6 +606,10 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
    (KPI tiles, game score cards) reads better two-across. */
 @media (max-width: 640px) {{
   .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: 4rem; }}
+  /* a smaller brand, so the app menu (the theme switch) fits beside it */
+  header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
+    font-size: 1.05rem; margin: 0 .4rem 0 0; }}
+  [data-testid="stToolbar"] > div > div:last-child {{ min-width: 0; }}
   div[data-testid="stColumn"]:has(.bip-kpi),
   div[data-testid="stColumn"]:has(.bip-game) {{
     min-width: calc(50% - .5rem) !important;
