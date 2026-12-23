@@ -12,7 +12,13 @@ from dashboard.views import arcade
 from dashboard.views.arcade import five as page
 from dashboard.views.arcade import higher_lower as hl
 
-META = (2.04, -1.1, 5.0)
+MODEL = five.Model(
+    base=22.0,
+    weights=np.array([1.8, -5.0, 1.5]),
+    low=np.array([-6.0, 4.7, -1.5]),
+    high=np.array([9.0, 5.6, 1.5]),
+    mean=np.array([1.4, 5.1, 0.0]),
+)
 LEAGUE = np.linspace(-8, 8, 30)
 
 
@@ -25,6 +31,7 @@ def _players(n=60):
             "ppg": 15.0,
             "impact": np.linspace(5, -3, n),
             "usage": 1.0,
+            "rebounding": 0.0,
             "position": ["G", "F", "C", "G-F"] * (n // 4),
         }
     )
@@ -45,17 +52,37 @@ def test_an_offer_is_three_different_players_not_on_the_team():
     assert len(set(ids)) == five.OFFERS and not set(ids) & {0, 1, 2}
 
 
-def test_better_starters_win_more():
-    good = five.team_rating([(3.0, 1.0)] * 5, META)
-    average = five.team_rating([five.AVERAGE] * 5, META)
-    assert five.expected_wins(good, LEAGUE) > five.expected_wins(average, LEAGUE) + 10
+def _wins(*starters):
+    return five.expected_wins(five.rating(five.profile(list(starters)), MODEL), LEAGUE)
+
+
+def test_talent_and_rebounding_win_and_five_ball_handlers_cost():
+    average = _wins(*[five.AVERAGE] * 5)
+    assert _wins(*[(3.0, 0.95, 0.0)] * 5) > average + 10
+    assert _wins(*[(0.0, 0.95, 0.4)] * 5) > average
+    assert _wins(*[(0.0, 1.2, 0.0)] * 5) < average
+
+
+def test_fit_stops_at_the_most_extreme_real_team():
+    heavy, heavier = [five.rating(np.array([2.0, use, 0.0]), MODEL) for use in (5.6, 7.0)]
+    assert heavy == heavier
+
+
+def test_the_model_recovers_how_teams_were_made():
+    rng = np.random.default_rng(3)
+    teams = pd.DataFrame(rng.normal(size=(200, 3)), columns=list(five.PARTS))
+    teams["net_rating"] = 1 + 2 * teams["talent"] - teams["ball_use"] + 0.5 * teams["rebounding"]
+    model = five.lineup_model(teams)
+    assert model.base == pytest.approx(1) and model.weights == pytest.approx([2, -1, 0.5])
+    twin = five.similar_teams(teams, teams.loc[7, list(five.PARTS)].to_numpy(dtype=float), model)
+    assert twin.index[0] == 7 and len(twin) == five.SIMILAR
 
 
 def test_review_values_each_pick_and_names_a_better_one_passed_over():
     players = _players()
     picks = [40, 1, 2, 3, 4]
     offers = [[40, 10, 50], [1, 41, 51], [2, 42, 52], [3, 43, 53], [4, 44, 54]]
-    first, second, *_ = five.review(players, picks, offers, LEAGUE, META)
+    first, second, *_ = five.review(players, picks, offers, LEAGUE, MODEL)
     assert first.better == "Player 10" and first.better_by > 0
     assert second.better is None and second.wins > first.wins
 
@@ -71,6 +98,11 @@ def test_closest_team_prefers_the_same_record_and_the_stronger_team():
     )
     assert five.closest_team(teams, 60)["team"] == "B"
     assert five.closest_team(teams, 48)["team"] == "B"  # C never played 82
+
+
+def test_a_pick_is_described_as_adding_or_costing_wins():
+    assert page._worth(1) == "adds 1 win to an average team"
+    assert page._worth(-6) == "costs an average team 6 wins"
 
 
 @pytest.fixture(autouse=True)
@@ -95,6 +127,14 @@ def _text(at: AppTest) -> str:
 
 
 @pytest.mark.full_warehouse
+def test_real_teams_reward_talent_and_rebounding_and_punish_ball_use(con):
+    teams = arcade_data.lineup_teams()
+    talent, ball_use, rebounding = five.lineup_model(teams).weights
+    assert talent > 0 and rebounding > 0 and ball_use < 0
+    assert not teams.duplicated(["season", "team_id"]).any()
+
+
+@pytest.mark.full_warehouse
 def test_five_taps_make_a_team_and_only_then_a_record(con):
     assert arcade_data.five_available()
     at = _open()
@@ -106,7 +146,7 @@ def test_five_taps_make_a_team_and_only_then_a_record(con):
         assert len(at.session_state[page.GAME]["picks"]) == spot + 1
     wins = at.session_state[page.GAME]["wins"]
     assert f"{wins}-{sim.SEASON_GAMES - wins}" in _text(at)
-    assert _text(at).count("to an average team") == 5
+    assert _text(at).count("average team") == 5
     at.button(key="five_again").click().run()
     assert at.session_state[page.GAME]["picks"] == []
 

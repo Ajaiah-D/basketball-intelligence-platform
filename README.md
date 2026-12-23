@@ -303,8 +303,9 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   have graded games the track record shows each one's numbers too
   (`ridge-v1`, to December 2026, used Elo alone)
 - **Arcade**: games on top of the full history. *Starting Five* offers
-  three players for each spot, then plays the finished team through a season and
-  says what each pick was worth.
+  three players for each spot, then plays the finished team through a season. How
+  the five add up (talent, rebounding, sharing the ball) is learned from the 892
+  real teams since 1996-97, and the result names the ones built most like it.
   *Higher or Lower* (which
   player-season averaged more, streak scoring), *Mystery Player* (identify a
   notable season from progressively revealed clues) and *Build a

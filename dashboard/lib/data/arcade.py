@@ -100,16 +100,32 @@ def all_team_net_ratings() -> pd.DataFrame:
 
 def five_available() -> bool:
     """Whether Starting Five can run: player ratings and positions."""
-    return player_impact_available() and objects_exist("main_marts.mart_player_bio")
+    return player_impact_available() and objects_exist(
+        "main_marts.mart_player_bio", "main_marts.mart_player_team_season"
+    )
+
+
+# Each player's share of missed shots rebounded, against his season's average
+# and in standard deviations, so eras compare.
+_REBOUNDING = """
+    select i.season, i.player_id, i.impact, i.usage,
+           coalesce((s.rebound_pct - avg(s.rebound_pct) over w)
+                    / nullif(stddev_samp(s.rebound_pct) over w, 0), 0) as rebounding
+    from main.player_impact i
+    join main_marts.mart_player_season s using (season, player_id)
+    window w as (partition by i.season)
+"""
 
 
 def five_players() -> pd.DataFrame:
     """The impact pool with each player's listed position ("G", "F-C", ...)."""
     return q(
-        """
+        f"""
+        with rated as ({_REBOUNDING})
         select i.season, i.player_id, i.player, i.team, i.gp, i.ppg, i.rpg, i.apg,
-               i.impact, i.usage, b.position
+               i.impact, i.usage, r.rebounding, b.position
         from main.player_impact i
+        join rated r using (season, player_id)
         join main_marts.mart_player_bio b using (player_id)
         order by i.impact desc, i.player_id, i.season
         """
@@ -128,6 +144,37 @@ def finished_teams() -> pd.DataFrame:
         where net_rating is not null and games_played >= 50
           and season < (select max(season) from main_marts.mart_player_season)
         order by season, team_abbreviation
+        """
+    )
+
+
+def lineup_teams() -> pd.DataFrame:
+    """Every finished team-season since 1996-97 (when official net ratings
+    start) as its nine most-used players, weighted by minutes: talent, ball_use
+    and rebounding, each summed over the five on the floor."""
+    return q(
+        f"""
+        with rated as ({_REBOUNDING}),
+        rotation as (
+            select t.season, t.team_id, r.impact, r.usage, r.rebounding,
+                   t.games_played * t.minutes_per_game as minutes
+            from main_marts.mart_player_team_season t
+            join rated r using (season, player_id)
+            qualify row_number() over (
+                partition by t.season, t.team_id
+                order by t.games_played * t.minutes_per_game desc, t.player_id
+            ) <= 9
+        )
+        select n.season, n.team_id, n.team_name, cast(n.wins as integer) as wins,
+               cast(n.losses as integer) as losses, n.net_rating,
+               5 * sum(minutes * impact) / sum(minutes) as talent,
+               5 * sum(minutes * usage) / sum(minutes) as ball_use,
+               5 * sum(minutes * rebounding) / sum(minutes) as rebounding
+        from rotation join main_marts.mart_team_season n using (season, team_id)
+        where n.season >= '1996-97'
+          and n.season < (select max(season) from main_marts.mart_player_season)
+        group by all
+        order by n.season, n.team_id
         """
     )
 

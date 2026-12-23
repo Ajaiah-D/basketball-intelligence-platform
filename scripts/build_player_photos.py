@@ -12,6 +12,11 @@ The copies ship with the app because Commons limits how fast one address may
 fetch, and a busy page would hit that. They are downloaded one at a time, and
 ones already here are kept, so a stopped run can simply be started again.
 
+The photo Wikidata names is often from years after a career. Where Commons also
+has one in uniform, dashboard/assets/uniform_photos.csv names it instead:
+player_id, player, title, and the square to cut (left, top, size, as shares of
+the width, height and width). Those are picked by eye.
+
 Everything on Commons is free to reuse with credit, so the credit and page
 travel with each photo and the site shows them. Run it by hand, now and then:
 
@@ -40,6 +45,7 @@ from core import paths
 from dashboard.lib.media import HEADSHOT_URL, PHOTO_DIR, PHOTOS_PATH, is_silhouette
 
 AGENT = {"User-Agent": "basketball-stats-hobby-app/1.0"}
+UNIFORMS_PATH = PHOTOS_PATH.with_name("uniform_photos.csv")
 SPARQL = """
 SELECT ?id ?img WHERE { ?p wdt:P3647 ?id . ?p wdt:P18 ?img . }
 """
@@ -153,6 +159,7 @@ def download(rows: pd.DataFrame) -> None:
     """The small square copies, cut from the top of each photo: heads are
     nearly always there, whether it is a portrait or a full-length shot."""
     PHOTO_DIR.mkdir(parents=True, exist_ok=True)
+    cuts = pd.read_csv(UNIFORMS_PATH).set_index("player_id")
     for row in rows.itertuples():
         path = PHOTO_DIR / f"{row.player_id}.webp"
         if path.exists():
@@ -161,6 +168,11 @@ def download(rows: pd.DataFrame) -> None:
             r = requests.get(str(row.photo_url), headers=AGENT, timeout=30)
             if r.status_code == 200:
                 photo = Image.open(io.BytesIO(r.content)).convert("RGB")
+                if row.player_id in cuts.index:
+                    cut = cuts.loc[[row.player_id]].iloc[0]
+                    left, side = cut["left"] * photo.width, cut["size"] * photo.width
+                    top = cut["top"] * photo.height
+                    photo = photo.crop((int(left), int(top), int(left + side), int(top + side)))
                 square = ImageOps.fit(photo, (SIZE, SIZE), centering=(0.5, 0.08))
                 square.save(path, quality=80)
                 break
@@ -192,6 +204,13 @@ def main() -> None:
             titles.setdefault(int(row["id"]["value"]), f"File:{name}")
     wanted = {
         int(i): titles[int(i)] for i in missing["player_id"] if int(i) in titles.keys() - UNUSABLE
+    }
+    uniforms = pd.read_csv(UNIFORMS_PATH)
+    lacking_ids = set(missing["player_id"])
+    wanted |= {
+        int(pid): str(title)
+        for pid, title in zip(uniforms["player_id"], uniforms["title"], strict=True)
+        if pid in lacking_ids
     }
     photos = commons_photos(sorted(set(wanted.values())))
     names = dict(zip(missing["player_id"], missing["player"], strict=True))
