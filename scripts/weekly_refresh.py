@@ -101,7 +101,7 @@ DBT = str(Path(PYTHON).parent / ("dbt.exe" if os.name == "nt" else "dbt"))
 # A hung step (a stalled API call, a locked file) must not hold the lock and
 # the copy forever. Generous on purpose: these are "something is stuck"
 # limits, not performance targets.
-STEP_TIMEOUT_SECONDS = {"ingest": 3600, "payroll": 1800, "dbt_build": 1800}
+STEP_TIMEOUT_SECONDS = {"ingest": 3600, "payroll": 1800, "contracts": 1800, "dbt_build": 1800}
 DEFAULT_STEP_TIMEOUT_SECONDS = 900
 ERROR_TAIL_CHARS = 2000
 GIT_TIMEOUT_SECONDS = 300
@@ -305,7 +305,8 @@ def run_steps(
 
 
 def payroll_steps(warehouse: Path) -> list[tuple]:
-    """The payroll fetch, plus the reload that lands its output in the warehouse.
+    """The payroll and contracts fetches, each with the reload that lands it in the
+    warehouse.
 
     Built at call time, not as a module-level constant, because the season and
     team list come from raw.team_game_logs - which only reflects this run's
@@ -336,6 +337,21 @@ def payroll_steps(warehouse: Path) -> list[tuple]:
         # load, and dbt runs next - without this it would query a warehouse a
         # week behind the file on disk.
         ("load_payroll", [PYTHON, "scripts/load_to_duckdb.py"], None),
+        # Last, and loaded separately: if these pages fail, this week's
+        # payroll is already in the warehouse and last week's contracts stay.
+        (
+            "contracts",
+            [
+                PYTHON,
+                "ingestion/team_contracts_ingest.py",
+                "--season",
+                season,
+                "--teams",
+                *teams,
+            ],
+            None,
+        ),
+        ("load_contracts", [PYTHON, "scripts/load_to_duckdb.py"], None),
     ]
 
 

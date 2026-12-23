@@ -110,6 +110,12 @@ sources:
           Basketball-Reference lists the players a team finished the season
           with plus anyone on 10-day contracts along the way (at the amount
           paid); a traded player appears only on the team he ended with.
+      - name: team_future_contracts
+        description: >
+          Every contract on each team's Basketball-Reference contracts page,
+          one row per player per season owed, written by
+          ingestion/team_contracts_ingest.py. One file per season, replaced
+          on every run, so it holds that season's latest look.
 
   - name: ml
     description: >

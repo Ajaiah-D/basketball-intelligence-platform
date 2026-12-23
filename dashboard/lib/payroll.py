@@ -174,8 +174,9 @@ the cap is normal.
 
 **Luxury tax line** - where spending starts to cost real money. A team over
 it at the end of the regular season pays a tax on every dollar above it,
-starting at $1.50 per dollar and climbing the further over it goes, with
-higher rates for teams that pay it year after year.
+starting at $1.00 per dollar since 2025-26 ($1.50 before that) and climbing
+the further over it goes, with much higher rates for teams that pay it year
+after year.
 
 **First apron** (2023-24 on) - a team over it loses roster-building tools,
 such as taking back more salary than it sends out in a trade.

@@ -281,6 +281,8 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   original Charlotte Hornets' with New Orleans. Seasons where the source's
   salary data is incomplete show as gaps rather than misleadingly low totals,
   and the page says when the salary data was last updated
+  *Contracts* lists every deal on a team's books today, up to six seasons ahead, with
+  player and team options marked, and *Glossary* explains the cap, contracts and draft picks
 - **Predictions**: the next 7 days as a compact list grouped by date: tip-off
   (Eastern), the matchup with the favourite in its team colour, its chance
   and the margin ("by 6"), with games under 55% marked a toss-up. Once games

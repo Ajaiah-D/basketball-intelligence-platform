@@ -319,7 +319,7 @@ def drivers_chart(rows: pd.DataFrame, area: diagnosis.Area, team: str) -> go.Fig
     ids = [f"p{i}" for i in rows["player_id"]]
     names = rows["player"].tolist()
     sizes = _dot_sizes(rows["minutes"]) if "minutes" in rows.columns else [_DOT_MIN_PX] * len(ids)
-    color = T.team_color(team)
+    color = T.team_mark(team)
     measures = area.measures
     width = (1 - _PANEL_GAP * (len(measures) - 1)) / len(measures)
 
@@ -576,7 +576,7 @@ def stat_scatter(
         for i in range(n)
     ]
     colors = [
-        highlight_color if highlight_color and pick[i] else T.team_color(str(c))
+        highlight_color if highlight_color and pick[i] else T.team_mark(str(c))
         for i, c in enumerate(data[color_col])
     ]
 

@@ -17,6 +17,7 @@ from core.constants import SCOUTING_FIRST_SEASON
 from core.fmt import ordinal
 from dashboard.lib import glossary
 from dashboard.lib import scouting as sc
+from dashboard.lib import theme as T
 from dashboard.lib.data import schedule as schedule_data
 from dashboard.lib.data import scouting as data
 from dashboard.lib.data.core import CACHE_TTL_SECONDS, warehouse_path, warehouse_version
@@ -109,6 +110,7 @@ def _identity(
                 format="%.0f",
                 min_value=0,
                 max_value=100,
+                color=T.DARK["BRAND"],
             ),
         },
     )
@@ -292,7 +294,7 @@ def weakness_table(leaks: list[dict[str, Any]], n_teams: int) -> pd.DataFrame:
 
 PCTILE_BAR = st.column_config.ProgressColumn(
     help="100 = best in the league, 50 = middle, 0 = worst.",
-    width="small",
+    color=T.DARK["BRAND"],  # orange marks numbers; a grid cell needs a real colour
     format="%.0f",
     min_value=0,
     max_value=100,

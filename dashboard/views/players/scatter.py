@@ -297,7 +297,7 @@ def render_scatter() -> None:
         detail_col="games",
         # A traded player's dot would carry his last team's colour; with a team
         # picked, all of its players take that team's.
-        highlight_color=None if team == ALL_TEAMS else T.team_color(team),
+        highlight_color=None if team == ALL_TEAMS else T.team_mark(team),
         # The min-games filter leaves part of the league: the lines average
         # the players drawn.
         average_label="average of these players",

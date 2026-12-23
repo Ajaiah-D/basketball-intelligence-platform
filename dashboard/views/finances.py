@@ -1,7 +1,9 @@
 """Finances - what teams spend, against the league's salary cap, luxury tax
 and apron lines.
 
-Reads top to bottom as three questions: where does the picked team sit and
+The Contracts tab lists every deal on the picked team's books today, season by
+season, and the Glossary tab explains the terms. The first tab
+reads top to bottom as three questions: where does the picked team sit and
 why (its biggest contracts, then the franchise's whole history), how did the
 league spend that season, and what do the lines mean (collapsed, for readers
 who want it). Every number
@@ -17,10 +19,21 @@ import streamlit as st
 
 from core import teams
 from core.fmt import money, ordinal
-from dashboard.lib import franchises, payroll, viz
+from dashboard.lib import contracts as books
+from dashboard.lib import franchises, glossary, payroll, viz
 from dashboard.lib import theme as T
 from dashboard.lib.data import finances
 from dashboard.lib.state import SEASON_KEY
+from dashboard.lib.tabs import keyed_tabs
+
+TABS = ["Team payroll", "Contracts", "Glossary"]
+TAB_KEY = "finances_tab"
+# Who owns which pick changes with every trade, and the sites that keep the
+# full list don't allow republishing it, so the page links to them instead.
+PICK_TRACKERS = (
+    ("RealGM", "https://basketball.realgm.com/nba/draft/future_drafts/detailed"),
+    ("Spotrac", "https://www.spotrac.com/nba/draft/future"),
+)
 
 EARLY_ERA_CUTOFF = "1996-97"  # Basketball-Reference's own salary data before this era is
 # acknowledged by them to be partly extrapolated/minimum-filled
@@ -102,6 +115,28 @@ def _contracts_card(contracts: pd.DataFrame) -> str:
     return f'<div class="bip-card"><h4>Biggest contracts</h4>{"".join(rows)}</div>'
 
 
+def _all_salaries(contracts: pd.DataFrame, season: str) -> None:
+    """Everyone the team paid that season, behind the top five."""
+    if len(contracts) <= 5:
+        return
+    with st.expander(f"All {len(contracts)} salaries in {season}"):
+        st.dataframe(
+            pd.DataFrame(
+                {
+                    "Player": contracts["player"],
+                    "Salary": contracts["salary_usd"].astype("float64"),
+                    "% of payroll": contracts["share_of_payroll"] * 100,
+                }
+            ),
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Salary": st.column_config.NumberColumn(format="$%,.0f"),
+                "% of payroll": st.column_config.NumberColumn(format="%.1f%%"),
+            },
+        )
+
+
 def _render_team_season(
     team_df: pd.DataFrame, league: pd.DataFrame, team_name: str, season: str
 ) -> None:
@@ -132,6 +167,7 @@ def _render_team_season(
     k3.markdown(T.kpi("Status", label, accent=color), unsafe_allow_html=True)
     if contracts is not None and len(contracts) and reliable:
         st.markdown(_contracts_card(contracts), unsafe_allow_html=True)
+        _all_salaries(contracts, season)
 
 
 def _page_header(all_seasons: pd.DataFrame, cap_df: pd.DataFrame) -> str:
@@ -265,6 +301,38 @@ def _team_section(
     _payroll_table(team_df)
 
 
+def _contracts_tab(team_df: pd.DataFrame, team_name: str) -> None:
+    """Every contract on the team's books today, season by season."""
+    st.markdown(f"### {team_name}")
+    code = str(team_df.sort_values("season")["team_abbreviation"].iloc[-1])
+    rows = (
+        finances.future_contracts(code) if finances.future_contracts_available() else pd.DataFrame()
+    )
+    if rows.empty:
+        st.info("Future contracts arrive with the next data refresh.")
+        return
+    st.markdown(_prose(books.summary(rows, team_name)))
+    st.markdown(books.table_html(rows), unsafe_allow_html=True)
+    updated = pd.Timestamp(rows["fetched_at_utc"].max())
+    st.caption(
+        "PO = player option, TO = team option. "
+        f"Updated {updated:%b} {updated.day}, {updated.year}. {books.METHOD_NOTE}"
+    )
+    links = " or ".join(f"[{name}]({url})" for name, url in PICK_TRACKERS)
+    st.markdown(f"**Draft picks:** for who owns which future pick, see {links}.")
+
+
+def _glossary_tab() -> None:
+    st.markdown("### How the money works")
+    st.markdown("#### The league's lines")
+    st.markdown(_prose(payroll.HOW_TO_READ))
+    for heading, entries in glossary.FINANCES:
+        st.markdown(f"#### {heading}")
+        st.markdown("\n".join(f"- **{term}:** {_prose(text)}" for term, text in entries))
+    links = " or ".join(f"[{name}]({url})" for name, url in PICK_TRACKERS)
+    st.markdown(f"Who owns which pick changes with every trade. For the current list, see {links}.")
+
+
 def render() -> None:
     if not finances.team_finances_available():
         st.markdown("## Finances", unsafe_allow_html=True)
@@ -291,7 +359,14 @@ def render() -> None:
     team_df = all_seasons[all_seasons["franchise"] == team].sort_values("season")
     league = all_seasons[all_seasons["season"] == season]
 
-    # The team a reader picked comes first; the league context follows it.
-    _team_section(team, teams.franchise_name(team), team_df, league, cap_df, season)
-    _league_section(league, team_df, season)
-    st.caption(payroll.METHOD_NOTE)
+    active, tabs = keyed_tabs(TABS, TAB_KEY)
+    with tabs[active]:
+        if active == "Contracts":
+            _contracts_tab(team_df, teams.franchise_name(team))
+        elif active == "Glossary":
+            _glossary_tab()
+        else:
+            # The team a reader picked comes first; the league follows it.
+            _team_section(team, teams.franchise_name(team), team_df, league, cap_df, season)
+            _league_section(league, team_df, season)
+            st.caption(payroll.METHOD_NOTE)

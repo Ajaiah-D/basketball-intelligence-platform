@@ -60,7 +60,7 @@ def _schema_browser() -> None:
                    string_agg(column_name || ' ' || lower(data_type), ', '
                               order by ordinal_position) as columns
             from information_schema.columns
-            where table_schema in ('raw', 'main_staging')
+            where table_schema in ('raw', 'main_staging', 'main_marts')
             group by 1 order by 1
             """
         )
@@ -127,8 +127,9 @@ def render() -> None:
         return
 
     st.caption(
-        "Read-only SQL over the warehouse. Schemas: `raw` (API mirrors) "
-        "and `main_staging` (cleaned dbt views)."
+        "Read-only SQL over the warehouse. Schemas: `raw` (API mirrors), "
+        "`main_staging` (cleaned dbt views) and `main_marts` (the finished tables "
+        "the pages read, and the easiest place to start)."
     )
     _schema_browser()
 

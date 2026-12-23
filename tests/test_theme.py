@@ -32,7 +32,7 @@ def test_the_dim_court_tokens():
     assert T.DARK["SIDEBAR"] == "#181d25"
     assert T.DARK["SURFACE"] == "#262d38"
     assert T.DARK["SURFACE_2"] == "#2f3744"
-    assert T.DARK["INK"] == "#f1f4f8"
+    assert T.DARK["INK"] == "#FBF5E9"
     assert T.DARK["BRAND"] == "#f08a3c"
     assert T.SERIES[0] == T.ACCENT
 
@@ -69,9 +69,23 @@ def test_config_toml_mirrors_the_tokens():
         assert section["backgroundColor"] == tokens["PAGE"]
         assert section["secondaryBackgroundColor"] == tokens["SURFACE"]
         assert section["textColor"] == tokens["INK"]
-        assert section["primaryColor"] == tokens["BRAND"]
         assert section["dataframeHeaderBackgroundColor"] == tokens["SURFACE_2"]
         assert section["dataframeBorderColor"] == tokens["GRID"]
+
+
+def test_controls_use_pink_on_dark_and_raspberry_on_light():
+    config = tomllib.loads((ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8"))
+    assert config["theme"]["primaryColor"] == T.DARK["HERE"]
+    assert config["theme"]["light"]["primaryColor"] == T.CONTROL_LIGHT
+
+
+def test_text_colours_are_readable_on_page_and_cards():
+    """WCAG's 4.5:1 for small text, on both themes."""
+    for tokens in (T.DARK, T.LIGHT):
+        for ink in ("INK", "INK_2", "MUTED", "BRAND"):
+            for ground in ("PAGE", "SURFACE"):
+                assert T.contrast(tokens[ink], tokens[ground]) >= 4.5, (ink, ground)
+    assert T.contrast(T.CONTROL_LIGHT, T.LIGHT["PAGE"]) >= 4.5
 
 
 def test_css_has_no_leftover_near_black_surfaces():

@@ -876,6 +876,26 @@ models:
       - name: salary_rank
         tests: [not_null]
 
+  - name: mart_team_future_contracts
+    description: >
+      Every contract on each team's books today, one row per player per
+      season owed (up to six seasons ahead), from the newest contracts
+      snapshot. Empty until ingestion/team_contracts_ingest.py has run once.
+      guaranteed_usd is the player's total left, repeated on each of his rows.
+    columns:
+      - name: team_abbreviation
+        tests: [not_null]
+      - name: bbref_player_id
+        tests: [not_null]
+      - name: contract_season
+        tests: [not_null]
+      - name: salary_usd
+        tests: [not_null]
+      - name: option_type
+        tests:
+          - accepted_values:
+              values: ['player', 'team']
+
   - name: mart_settled_predictions
     description: >
       One row per played game that has a prediction: the earliest

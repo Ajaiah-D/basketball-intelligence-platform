@@ -90,3 +90,24 @@ def team_contracts(season: str, team_abbreviation: str) -> pd.DataFrame:
         """,
         (season, team_abbreviation),
     )
+
+
+def future_contracts_available() -> bool:
+    """Whether mart_team_future_contracts exists: a warehouse published before
+    the contracts pages were read has no future seasons."""
+    return objects_exist("main_marts.mart_team_future_contracts")
+
+
+def future_contracts(team_abbreviation: str) -> pd.DataFrame:
+    """Every contract season on a team's books today, one row per player per
+    season."""
+    return q(
+        """
+        select bbref_player_id, player, contract_season, salary_usd, option_type,
+               guaranteed_usd, fetched_at_utc, snapshot_season
+        from main_marts.mart_team_future_contracts
+        where team_abbreviation = ?
+        order by player, contract_season
+        """,
+        (team_abbreviation,),
+    )

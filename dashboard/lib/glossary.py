@@ -472,6 +472,118 @@ SCOUTING: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
 )
 
 
+# The Finances page's Glossary tab, after the league's lines
+# (payroll.HOW_TO_READ): (heading, entries). Rules are the 2023 labour deal's.
+FINANCES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "Contracts",
+        (
+            (
+                "Guaranteed money",
+                "Salary the team owes even if it cuts the player. Non-guaranteed money can "
+                "be avoided by waiving him before a set date.",
+            ),
+            (
+                "Player option (PO)",
+                "The player decides whether to stay for that season or become a free agent.",
+            ),
+            (
+                "Team option (TO)",
+                "The team decides whether to keep the player for that season.",
+            ),
+            (
+                "Rookie scale",
+                "First-round picks sign set-price deals: two guaranteed seasons, then two "
+                "team options.",
+            ),
+            (
+                "Maximum contract",
+                "The most one player can be paid: 25%, 30% or 35% of the cap in the first "
+                "season, depending on his years in the league.",
+            ),
+            (
+                "Extension",
+                "New seasons added to a deal before it runs out, so the player never reaches "
+                "free agency.",
+            ),
+            (
+                "Two-way contract",
+                "A cheap deal split between the NBA and the G League, up to 50 NBA games. It "
+                "doesn't count against the cap.",
+            ),
+            (
+                "Waive and stretch",
+                "Cutting a player and spreading what he's still owed over more years: twice "
+                "the seasons left, plus one.",
+            ),
+            (
+                "Dead money",
+                "Salary still on the books for a player who is no longer on the team.",
+            ),
+        ),
+    ),
+    (
+        "Signing and keeping players",
+        (
+            (
+                "Bird rights",
+                "Lets a team go over the cap to re-sign its own player, usually after three "
+                "seasons with him.",
+            ),
+            (
+                "Mid-level exception",
+                "A set amount a team over the cap can still spend on free agents. It shrinks "
+                "above the first apron and disappears above the second.",
+            ),
+            (
+                "Restricted free agent",
+                "He can sign an offer elsewhere, but his team can match it and keep him.",
+            ),
+            (
+                "Cap hold",
+                "Space set aside for a team's own free agent until he signs or is let go.",
+            ),
+        ),
+    ),
+    (
+        "Draft picks",
+        (
+            (
+                "First and second round",
+                "Every team starts with one pick in each round, each year. Teams trade them "
+                "like players, up to seven drafts ahead.",
+            ),
+            (
+                "Protected pick",
+                "The team that traded it keeps it if it lands high enough. A top-5 protected "
+                "pick only changes hands from 6th on.",
+            ),
+            (
+                "Conveys",
+                "The pick actually changes hands. If its protection stops it, the deal says "
+                "what happens next: often it rolls to the next year or turns into "
+                "second-round picks.",
+            ),
+            (
+                "Pick swap",
+                "The right to trade places: a team takes the better of its own pick and "
+                "another team's.",
+            ),
+            (
+                "Stepien rule",
+                "A team can't trade picks in a way that could leave it without a first-round "
+                "pick in two drafts in a row. It only covers future drafts, and another "
+                "team's first counts.",
+            ),
+            (
+                "Frozen pick",
+                "A team over the second apron can't trade its first-round pick seven years out.",
+            ),
+        ),
+    ),
+)
+
+
 def marked(label: str, term: str | None = None) -> dict:
     """Column-config kwargs for a jargon column: 'TS% ⓘ' plus hover text.
     `term` picks another entry's text when the label's own entry means

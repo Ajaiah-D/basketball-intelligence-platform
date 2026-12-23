@@ -13,14 +13,14 @@ import streamlit as st
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core import paths
-from dashboard.lib import config, nav, theme
+from dashboard.lib import config, nav, page_art, theme
 from dashboard.lib.data import core as data_core
 from dashboard.lib.data import seasons
 from dashboard.lib.state import SEASON_KEY
 
 st.set_page_config(
     page_title="Basketball Intelligence",
-    page_icon="🏀",
+    page_icon=str(page_art.LOGO_PATH),
     layout="wide",
     initial_sidebar_state="collapsed",  # only phones get a sidebar: the top bar folded up
 )

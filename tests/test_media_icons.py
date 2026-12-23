@@ -5,10 +5,13 @@ from dashboard.lib import media
 from dashboard.views.overview import short_name
 
 
-def test_logo_icon_uses_the_dark_background_logo_for_a_current_team(monkeypatch):
+def test_logo_icon_carries_the_light_and_dark_background_logos(monkeypatch):
     monkeypatch.setattr(media, "_current_ids", lambda: {"SAS": 1610612759})
     html = media.logo_icon("SAS", 18)
-    assert "cdn.nba.com/logos/nba/1610612759/global/D/logo.svg" in html
+    # The stylesheet shows one of the two, whichever suits the theme.
+    for version, css in (("L", "bip-logo-l"), ("D", "bip-logo-d")):
+        assert f"cdn.nba.com/logos/nba/1610612759/global/{version}/logo.svg" in html
+        assert css in html
     assert "width:18px" in html
 
 

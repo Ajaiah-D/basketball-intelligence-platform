@@ -1,7 +1,7 @@
 """Design tokens and global CSS. A dark theme on a mid-tone slate, not black:
 the page, cards and tables sit a few steps apart so the eye can tell them
-apart without a bright border. One UI accent: BRAND (orange) for all chrome
-(section bars, KPI edges, chips, tabs, hover and focus). ACCENT (SERIES[0],
+apart without a bright border. BRAND (orange) marks headings and numbers and
+HERE (pink) marks the current page, tab or control. ACCENT (SERIES[0],
 blue) is kept for chart data and links only; team colours carry the rest. Chart palette values are the validated dark-mode steps
 from the dataviz reference palette. Team colors are brand-adjacent hues tuned
 for legibility on the dark surface (identity accents on UI chrome, not chart
@@ -10,6 +10,7 @@ series colors)."""
 import html
 
 from core import teams
+from dashboard.lib import page_art
 
 # Categorical series slots (dark-surface steps, fixed order - never cycle).
 # This is the reference palette's own slot order: blue, orange, aqua,
@@ -46,36 +47,48 @@ CRITICAL = "#d03b3b"
 # app with the active colour scheme, so every card, table and inline style
 # switches the moment the visitor switches, with no rerun. Plotly can't read
 # a CSS variable, so charts take real colours from CHART instead.
+#
+# The colours blend the site's slate and orange with the media brand's palette
+# (Midnight Ink, Warm Ivory, Signature Pink, Muted Sage, Deep Raspberry, Warm
+# Stone), one job each: ivory and ink are the light page and all text, BRAND
+# (orange) marks headings, tiles and numbers, and HERE (pink) marks where you
+# are: the current page, tab or selected control. Pink stays out of charts,
+# where it would read as the red that marks a hot game or a bad rank.
 DARK = {
     "PAGE": "#1d232c",  # page plane (slate, blue-tinted)
     "SIDEBAR": "#181d25",  # top bar and phone sidebar, a step darker than the page
     "SURFACE": "#262d38",  # card / chart surface, popovers
     "SURFACE_2": "#2f3744",  # table headers, sticky columns, hover
-    "INK": "#f1f4f8",  # primary text
-    "INK_2": "#c5cdd8",  # secondary text
-    "MUTED": "#95a1b1",  # axis / labels
+    "INK": "#FBF5E9",  # primary text
+    "INK_2": "#d3cfc7",  # secondary text
+    "MUTED": "#9ba6b2",  # axis / labels
     "GRID": "#353e4b",  # hairline gridlines
     "BASELINE": "#4b5664",  # axis baseline / de-emphasis marks
     # Quiet mid gray for marks that must recede but still show: between MUTED
     # and BASELINE, 3:1 against SURFACE (the over-the-cap line, a median bar).
     "NEUTRAL": "#6b7787",
-    "BORDER": "rgba(255,255,255,0.09)",
-    "BRAND": "#f08a3c",  # UI accent: section bars, selected tab, chips, slider, focus
+    "BORDER": "rgba(251,245,233,0.10)",
+    "BRAND": "#f08a3c",  # headings' bars, tile edges, numbers, chips
+    "HERE": "#FC5D85",  # current page, tab, selected control
 }
 LIGHT = {
-    "PAGE": "#f3f5f8",
-    "SIDEBAR": "#ffffff",
-    "SURFACE": "#ffffff",
-    "SURFACE_2": "#eef1f5",
-    "INK": "#141a23",
-    "INK_2": "#3b4553",
-    "MUTED": "#677284",
-    "GRID": "#e3e7ed",
-    "BASELINE": "#c3cad4",
-    "NEUTRAL": "#8b95a4",
-    "BORDER": "rgba(20,26,35,0.10)",
-    "BRAND": "#e2701f",  # a step darker so orange text holds up on white
+    "PAGE": "#FBF5E9",
+    "SIDEBAR": "#fffdf9",
+    "SURFACE": "#fffdf9",
+    "SURFACE_2": "#f4eee1",
+    "INK": "#0F1817",
+    "INK_2": "#33423f",
+    "MUTED": "#526562",
+    "GRID": "#e8e2d5",
+    "BASELINE": "#C2BDB2",
+    "NEUTRAL": "#87908b",
+    "BORDER": "rgba(15,24,23,0.13)",
+    "BRAND": "#b4500f",  # darker, so orange text holds up on ivory (4.7:1)
+    "HERE": "#FC5D85",
 }
+# Pink text is too faint on ivory, so Streamlit's own controls, which colour
+# their text, use the brand's raspberry there (config.toml primaryColor).
+CONTROL_LIGHT = "#A91A47"
 
 
 def _var(name: str) -> str:
@@ -94,6 +107,7 @@ BASELINE = _var("BASELINE")
 NEUTRAL = _var("NEUTRAL")
 BORDER = _var("BORDER")
 BRAND = _var("BRAND")
+HERE = _var("HERE")
 AVATAR_BG = SURFACE_2  # behind a headshot, where the photo's transparent edges show
 
 # Two-digit hex alpha suffixes for a "#rrggbb" token (f"{color}{TINT_ALPHA}"):
@@ -160,6 +174,45 @@ def is_light() -> bool:
         return False
 
 
+def _luminance(color: str) -> float:
+    parts = [int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    r, g, b = (c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a: str, b: str) -> float:
+    """WCAG contrast between two "#rrggbb" colours, 1 to 21."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+# How far a team's marks must stand out from the light page. Silver teams (the
+# Spurs, the Nets) go on to charcoal: a merely darker silver still looks like
+# a gridline, and black is their own colour anyway.
+_MARK_MIN = 3.0
+_SILVER_MIN = 6.5
+
+
+def on_light(color: str) -> str:
+    """A team colour made readable as a mark on the light page: the same hue,
+    darkened only as far as it needs."""
+    parts = [int(color[i : i + 2], 16) for i in (1, 3, 5)]
+    target = _SILVER_MIN if max(parts) - min(parts) < 24 else _MARK_MIN
+    out = color
+    for step in range(100, 0, -2):
+        out = "#" + "".join(f"{round(p * step / 100):02x}" for p in parts)
+        if contrast(out, LIGHT["PAGE"]) >= target:
+            break
+    return out
+
+
+def team_mark(abbr: str) -> str:
+    """The team's colour for chart marks (dots, crosses), as a real colour for
+    this visitor's theme."""
+    c = team_color(abbr)
+    return on_light(c) if is_light() else c
+
+
 class _Chart:
     """The neutral tokens as real colours for this visitor's theme, read at
     the moment a chart is built (CHART.INK, CHART.GRID, ...). Right on every
@@ -205,10 +258,11 @@ CSS = f"""
 /* The app menu stays visible: it holds the System / Light / Dark switch. */
 footer {{ visibility: hidden; }}
 /* ---- top bar: brand on the left, page links centred ---- */
-header[data-testid="stHeader"] {{ background: {SIDEBAR}; border-bottom: 1px solid {BORDER};
+header[data-testid="stHeader"] {{ background: {SIDEBAR}; border-bottom: 2px solid {HERE};
                                    height: 3.25rem; }}
 header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
-  content: "\\1F3C0  BASKETBALL IQ"; white-space: pre; align-self: center;
+  content: "BASKETBALL IQ"; white-space: pre; align-self: center;
+  padding-left: 2.35rem; background: {page_art.LOGO} left center / 1.85rem no-repeat;
   font-family: {DISPLAY_FONT}; font-weight: 800; font-size: 1.3rem; letter-spacing: .03em;
   color: {INK}; margin: 0 1.5rem 0 .25rem; }}
 /* The brand takes room Streamlit doesn't know about, so the rest of the bar
@@ -223,18 +277,32 @@ header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
                               font-weight: 600; color: {INK_2}; border-radius: 0; }}
 [data-testid="stTopNav"] a:hover {{ color: {INK}; background: {rgba(INK, 0.06)}; }}
 [data-testid="stTopNav"] a[aria-current="page"] {{ color: {INK};
-  box-shadow: inset 0 -3px 0 {BRAND}; }}
-.stApp {{
-  background:
-    radial-gradient(1100px 520px at 15% -12%, {rgba(INK, 0.045)}, transparent 60%),
-    radial-gradient(900px 440px at 95% -8%, {rgba(BRAND, 0.08)}, transparent 55%),
-    {PAGE};
-}}
+  box-shadow: inset 0 -4px 0 {HERE}; }}
+.stApp {{ background: {PAGE}; }}
+/* A warm tint behind the page title. It scrolls away with the page and has
+   faded out before the content. */
+[data-testid="stMain"] {{ overflow-x: hidden; background-attachment: local;
+  background-repeat: no-repeat; background-size: 100% 340px;
+  background-image: linear-gradient(180deg, {rgba(HERE, 0.11)}, {rgba("#f08a3c", 0.06)} 45%, transparent); }}
+/* Two line drawings, neither ever behind a chart, a table or text: a centre
+   circle hanging from the top bar between the title and the season box
+   (whatever starts higher covers it), and a pitch meeting a court at the foot
+   of the page, in room of its own. */
+[data-testid="stMainBlockContainer"] {{ position: relative; z-index: 0; }}
+[data-testid="stMainBlockContainer"]::before, [data-testid="stMainBlockContainer"]::after {{
+  content: ""; position: absolute; z-index: -1; left: 50%; transform: translateX(-50%);
+  pointer-events: none; }}
+[data-testid="stMainBlockContainer"]::before {{ top: 3.25rem; width: 320px; height: 160px;
+  background: light-dark({rgba(CONTROL_LIGHT, 0.2)}, {rgba(DARK["HERE"], 0.19)});
+  mask: {page_art.CENTRE_CIRCLE} center top / contain no-repeat; }}
+[data-testid="stMainBlockContainer"]::after {{ bottom: 0; width: min(100%, 640px); height: 320px;
+  background: light-dark({rgba(CONTROL_LIGHT, 0.38)}, {rgba(DARK["HERE"], 0.34)});
+  mask: {page_art.PITCH_TO_COURT} center / contain no-repeat; }}
 /* Scales with the viewport instead of a fixed cap: a flat 1180px used under
    half the width of a 2560px monitor and left huge dead gutters. The vw term
    does the scaling, the px term stops lines and wide tables from stretching
    to an unreadable width on ultrawide displays. */
-.block-container {{ padding-top: 4.4rem; padding-bottom: 5rem;
+.block-container {{ padding-top: 4.4rem; padding-bottom: 24rem;
                     max-width: min(94vw, 1780px); }}
 html, body, [class*="css"] {{ font-family: {FONT}; }}
 h1, h2, h3, h4 {{ font-family: {DISPLAY_FONT}; letter-spacing: .005em; }}
@@ -257,8 +325,8 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
                                   border-left: 3px solid transparent; }}
 [data-testid="stSidebarNav"] a span {{ color: {INK_2}; font-weight: 500; }}
 [data-testid="stSidebarNav"] a:hover {{ background: {rgba(INK, 0.05)}; }}
-[data-testid="stSidebarNav"] a[aria-current="page"] {{ background: {rgba(BRAND, 0.10)};
-                                                       border-left-color: {BRAND}; }}
+[data-testid="stSidebarNav"] a[aria-current="page"] {{ background: {rgba(HERE, 0.12)};
+                                                       border-left-color: {HERE}; }}
 [data-testid="stSidebarNav"] a[aria-current="page"] span {{ color: {INK}; font-weight: 700; }}
 
 /* ---- hero banner ---- */
@@ -426,13 +494,15 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
 .bip-band-sub {{ font-size: .85rem; color: {INK_2}; margin-top: .3rem; }}
 
 /* ---- logos and faces (media.logo_icon, media.face_icon) ---- */
-.bip-logo {{ display: inline-block; flex: none; vertical-align: -0.2em; margin-right: 7px;
-             background: center / contain no-repeat;
-             /* The logos are the NBA's dark-background versions (white parts):
-                on the light theme they sit on a small dark tile. */
-             border-radius: 3px;
-             background-color: light-dark({DARK["SURFACE"]}, transparent);
-             box-shadow: 0 0 0 3px light-dark({DARK["SURFACE"]}, transparent); }}
+.bip-logo {{ display: inline-grid; flex: none; vertical-align: -0.2em; margin-right: 7px; }}
+/* Each logo is drawn twice, the NBA's light-background and dark-background
+   versions, and the theme shows one. Only a colour can follow the theme
+   (light-dark()), so each version is masked by a colour that is either solid
+   or clear. */
+.bip-logo-l, .bip-logo-d {{ grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain;
+                           background: center / contain no-repeat; }}
+.bip-logo-l {{ mask-image: linear-gradient(light-dark(#000, transparent), light-dark(#000, transparent)); }}
+.bip-logo-d {{ mask-image: linear-gradient(light-dark(transparent, #000), light-dark(transparent, #000)); }}
 .bip-face {{ display: inline-block; flex: none; border-radius: 50%; border: 2px solid;
              background-position: center 12%; background-size: 135%;
              background-repeat: no-repeat; }}
@@ -486,6 +556,16 @@ table.bip-table td {{ text-align: right; padding: .42rem .45rem; color: {INK_2};
                       border-bottom: 1px solid {rgba(INK, 0.06)};
                       font-variant-numeric: tabular-nums; }}
 table.bip-table tr:last-child td {{ border-bottom: none; }}
+/* A team's contracts: up to six seasons across, so it scrolls sideways on a
+   phone with the names held in place. */
+.bip-books {{ overflow-x: auto; background: {SURFACE}; padding: .4rem .8rem; }}
+.bip-books table.bip-table {{ min-width: 640px; font-variant-numeric: tabular-nums; }}
+.bip-books td.lft, .bip-books th.lft {{ position: sticky; left: 0; background: {SURFACE};
+                                        white-space: nowrap; }}
+.bip-books tr.bip-total td {{ border-top: 2px solid {BASELINE}; color: {INK}; font-weight: 700; }}
+.bip-opt {{ font-size: .66rem; font-weight: 700; color: {MUTED}; text-decoration: none;
+            border: 1px solid {BASELINE}; border-radius: {RADIUS}; padding: 0 .25rem;
+            margin-right: .4rem; cursor: help; }}
 table.bip-table tr:hover td {{ background: {rgba(INK, 0.035)}; }}
 table.bip-table td.tm {{ font-weight: 700; color: {INK}; }}
 table.bip-table td.pos {{ color: {GOOD}; font-weight: 700; }}
@@ -606,10 +686,12 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
    Streamlit stacks every column full-width there; tile-shaped content
    (KPI tiles, game score cards) reads better two-across. */
 @media (max-width: 640px) {{
-  .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: 4rem; }}
+  .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: 4rem;
+                      padding-bottom: 16rem; }}
+  [data-testid="stMainBlockContainer"]::before {{ display: none; }}
   /* a smaller brand, so the app menu (the theme switch) fits beside it */
   header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
-    font-size: 1.05rem; margin: 0 .4rem 0 0; }}
+    font-size: 1.05rem; margin: 0 .4rem 0 .5rem; padding-left: 1.75rem; background-size: 1.45rem; }}
   [data-testid="stToolbar"] > div > div:last-child {{ min-width: 0; }}
   div[data-testid="stColumn"]:has(.bip-kpi),
   div[data-testid="stColumn"]:has(.bip-game) {{

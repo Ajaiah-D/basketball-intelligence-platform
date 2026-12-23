@@ -818,6 +818,9 @@ def test_payroll_steps_read_the_copy(monkeypatch, tmp_path):
     steps = wr.payroll_steps(tmp_path / "copy.duckdb")
     assert seen == [tmp_path / "copy.duckdb"]
     assert steps[0][1][-3:] == ["--teams", "bos", "lal"]
+    # Contracts come after payroll is loaded, so their failure can't hold it up.
+    assert [s[0] for s in steps] == ["payroll", "load_payroll", "contracts", "load_contracts"]
+    assert steps[2][1][-3:] == ["--teams", "bos", "lal"]
 
 
 # -- Windows file locks ------------------------------------------------------------

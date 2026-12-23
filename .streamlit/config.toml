@@ -5,10 +5,10 @@
 # System / Light / Dark, and a first visit follows the device's setting.
 [theme]
 base = "dark"
-primaryColor = "#f08a3c"
+primaryColor = "#FC5D85"
 backgroundColor = "#1d232c"
 secondaryBackgroundColor = "#262d38"
-textColor = "#f1f4f8"
+textColor = "#FBF5E9"
 # Inter for text, Barlow Condensed for headings: the same pair theme.py's
 # FONT and DISPLAY_FONT use on the custom cards. Loaded from Google Fonts by
 # the visitor's browser; if that's blocked, the system font stands in.
@@ -26,12 +26,12 @@ dataframeHeaderBackgroundColor = "#2f3744"
 dataframeBorderColor = "#353e4b"
 
 [theme.light]
-primaryColor = "#e2701f"
-backgroundColor = "#f3f5f8"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#141a23"
-dataframeHeaderBackgroundColor = "#eef1f5"
-dataframeBorderColor = "#e3e7ed"
+primaryColor = "#A91A47"
+backgroundColor = "#FBF5E9"
+secondaryBackgroundColor = "#fffdf9"
+textColor = "#0F1817"
+dataframeHeaderBackgroundColor = "#f4eee1"
+dataframeBorderColor = "#e8e2d5"
 
 [browser]
 gatherUsageStats = false
@@ -46,4 +46,4 @@ gatherUsageStats = false
 fileWatcherType = "none"
 
 # Written by scripts/stamp_release.py.
-# App code: a522d52dad05
+# App code: 212a154a971d

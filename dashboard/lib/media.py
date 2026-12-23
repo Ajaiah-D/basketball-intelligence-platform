@@ -35,10 +35,13 @@ def headshot_data_uri(player_id: int) -> str | None:
 
 
 @st.cache_data(ttl=86400, show_spinner=False, max_entries=64)
-def team_logo_data_uri(team_id: int) -> str | None:
-    """Base64 data URI for a team's logo SVG, or None (cached 24h)."""
+def team_logo_data_uri(team_id: int, on_dark: bool = False) -> str | None:
+    """Base64 data URI for a team's logo SVG, the version drawn for light
+    backgrounds or for dark ones, or None (cached 24h)."""
     try:
-        r = requests.get(LOGO_URL.format(tid=int(team_id)), timeout=5)
+        r = requests.get(
+            (LOGO_ICON_URL if on_dark else LOGO_URL).format(tid=int(team_id)), timeout=5
+        )
         if r.status_code != 200 or not r.content:
             return None
         return "data:image/svg+xml;base64," + base64.b64encode(r.content).decode()
@@ -50,9 +53,11 @@ def team_logo_html(team_id: int, abbr: str, size: int = 80, color: str = T.BRAND
     """Team logo; a team-color disc with the abbreviation if the CDN has none."""
     uri = team_logo_data_uri(team_id)
     if uri:
+        dark = team_logo_data_uri(team_id, on_dark=True) or uri
         return (
-            f'<img src="{uri}" alt="{abbr}" '
-            f'style="width:{size}px;height:{size}px;object-fit:contain"/>'
+            f'<span class="bip-logo" style="width:{size}px;height:{size}px;margin-right:0">'
+            f'<img class="bip-logo-l" src="{uri}" alt="{abbr}"/>'
+            f'<img class="bip-logo-d" src="{dark}" alt=""/></span>'
         )
     return (
         f'<span style="display:inline-flex;width:{size}px;height:{size}px;'
@@ -109,8 +114,10 @@ def logo_icon(abbr: str, size: int = 18) -> str:
     if tid is None:
         return T.team_dot(abbr, max(9, size // 2))
     return (
-        f'<span class="bip-logo" style="width:{size}px;height:{size}px;'
-        f"background-image:url('{LOGO_ICON_URL.format(tid=tid)}')\"></span>"
+        f'<span class="bip-logo" style="width:{size}px;height:{size}px">'
+        f'<span class="bip-logo-l" style="background-image:url(\'{LOGO_URL.format(tid=tid)}\')">'
+        f'</span><span class="bip-logo-d" '
+        f"style=\"background-image:url('{LOGO_ICON_URL.format(tid=tid)}')\"></span></span>"
     )
 
 
