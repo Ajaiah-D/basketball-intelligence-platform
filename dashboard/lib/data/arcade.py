@@ -95,3 +95,19 @@ def all_team_net_ratings() -> pd.DataFrame:
         """,
         (COMPLETE_BOX_SCORE_FIRST_SEASON,),
     )
+
+
+def climb_teams() -> pd.DataFrame:
+    """Every finished team-season The Climb can send out: season, team,
+    team_id, team_name, wins, losses and net_rating. The season being played
+    is left out, since its records still move."""
+    return q(
+        """
+        select season, team_abbreviation as team, team_id, team_name, wins, losses, net_rating
+        from main_marts.mart_team_season
+        where season >= ? and net_rating is not null and games_played >= 50
+          and season < (select max(season) from main_marts.mart_player_season)
+        order by season, team_abbreviation
+        """,
+        (COMPLETE_BOX_SCORE_FIRST_SEASON,),
+    )

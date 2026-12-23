@@ -1,8 +1,10 @@
 """Higher or Lower: two player-seasons from any era, guess who averaged more.
 
-Session state: ROUND (both rows, the stat, phase "guess" or "reveal",
-whether the guess was right), STREAK and BEST (the run of correct guesses
-and the best run this session); the pick buttons are PICK_A and PICK_B.
+One tap is a round: the answer to the last pair shows above the next pair.
+
+Session state: ROUND (both rows and the stat), LAST (whether the last guess
+was right, and its answer), STREAK and BEST (the run of correct guesses and
+the best run this session); the pick buttons are PICK_A and PICK_B.
 """
 
 import random
@@ -12,10 +14,11 @@ import streamlit as st
 
 from dashboard.lib import theme as T
 from dashboard.lib.data import arcade as arcade_data
-from dashboard.views.arcade.cards import player_card, stat_html
+from dashboard.views.arcade.cards import player_card
 
 # Session-state keys.
 ROUND = "hl"
+LAST = "hl_last"
 STREAK = "hl_streak"
 BEST = "hl_best"
 PICK_A = "hl_a"
@@ -36,62 +39,57 @@ def hl_new_round() -> None:
     for _ in range(50):
         pair = pool.sample(2)
         a, b = pair.iloc[0], pair.iloc[1]
-        if abs(a[stat] - b[stat]) >= 0.6:
+        if abs(a[stat] - b[stat]) >= 0.6 and a["player_id"] != b["player_id"]:
             break
-    st.session_state[ROUND] = {"a": a, "b": b, "stat": stat, "phase": "guess", "correct": None}
+    st.session_state[ROUND] = {"a": a, "b": b, "stat": stat}
 
 
 def hl_pick(side: str) -> None:
     g = st.session_state[ROUND]
     a, b, stat = g["a"], g["b"], g["stat"]
     picked, other = (a, b) if side == "a" else (b, a)
-    correct = picked[stat] >= other[stat]
-    g["phase"] = "reveal"
-    g["correct"] = correct
-    if correct:
-        st.session_state[STREAK] = st.session_state.get(STREAK, 0) + 1
-        st.session_state[BEST] = max(st.session_state.get(BEST, 0), st.session_state[STREAK])
-    else:
-        st.session_state[STREAK] = 0
+    correct = bool(picked[stat] >= other[stat])
+    high, low = (a, b) if a[stat] >= b[stat] else (b, a)
+    st.session_state[LAST] = {
+        "correct": correct,
+        "answer": (
+            f"{high['player']} **{high[stat]:.1f}**, {low['player']} **{low[stat]:.1f}** "
+            f"{STATS[stat][1]}"
+        ),
+    }
+    st.session_state[STREAK] = st.session_state.get(STREAK, 0) + 1 if correct else 0
+    st.session_state[BEST] = max(st.session_state.get(BEST, 0), st.session_state[STREAK])
+    hl_new_round()
 
 
 def render_higher_lower() -> None:
     if ROUND not in st.session_state:
         hl_new_round()
     g = st.session_state[ROUND]
-    a, b, stat = g["a"], g["b"], g["stat"]
-    noun, label = STATS[stat]
+    a, b = g["a"], g["b"]
+    noun, label = STATS[g["stat"]]
 
     s1, s2, _ = st.columns([1, 1, 3])
     s1.markdown(T.kpi("Streak", str(st.session_state.get(STREAK, 0))), unsafe_allow_html=True)
     s2.markdown(T.kpi("Best", str(st.session_state.get(BEST, 0))), unsafe_allow_html=True)
+    last = st.session_state.get(LAST)
+    if last:
+        if last["correct"]:
+            st.success(f"Right! {last['answer']}")
+        else:
+            st.error(f"Not this time. {last['answer']}")
 
     st.markdown(f"#### Who averaged more **{noun}** ({label})?")
+    for col, row, key, side in zip(st.columns(2), (a, b), (PICK_A, PICK_B), "ab", strict=True):
+        with col:
+            st.markdown(player_card(row), unsafe_allow_html=True)
+            st.button(
+                f"Pick {row.player}",
+                key=key,
+                type="primary",
+                width="stretch",
+                on_click=hl_pick,
+                args=(side,),
+            )
     if pd.notna(a.get("age")) or pd.notna(b.get("age")):
         st.caption("Ages are the NBA's, as of the end of that season.")
-    c1, c2 = st.columns(2)
-    if g["phase"] == "guess":
-        # The "?" holds the stat's place, so the cards keep their height
-        # when the answer appears.
-        with c1:
-            st.markdown(player_card(a, stat_html("?", label, T.MUTED)), unsafe_allow_html=True)
-            st.button(
-                f"Pick {a.player}", key=PICK_A, width="stretch", on_click=hl_pick, args=("a",)
-            )
-        with c2:
-            st.markdown(player_card(b, stat_html("?", label, T.MUTED)), unsafe_allow_html=True)
-            st.button(
-                f"Pick {b.player}", key=PICK_B, width="stretch", on_click=hl_pick, args=("b",)
-            )
-    else:
-        winner_is_a = a[stat] >= b[stat]
-        for col, r, won in ((c1, a, winner_is_a), (c2, b, not winner_is_a)):
-            col.markdown(
-                player_card(r, stat_html(f"{r[stat]:.1f}", label, T.GOOD if won else T.MUTED)),
-                unsafe_allow_html=True,
-            )
-        if g["correct"]:
-            st.success(f"Correct! Streak: {st.session_state[STREAK]}")
-        else:
-            st.error(f"Wrong - streak over. Best this session: {st.session_state.get(BEST, 0)}")
-        st.button("Next matchup", type="primary", on_click=hl_new_round)

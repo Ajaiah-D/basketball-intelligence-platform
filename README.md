@@ -44,9 +44,9 @@ scorer and a link to the game, or tip-offs with the model's pick
 pick, chance and margin, plus its track record
 ![Predictions](site_pictures/predictions.png)
 
-**Arcade** - Higher or Lower, Mystery Player, and Build a team: build or
-draft an 8-man rotation from one season or all-time, then simulate how it
-would do
+**Arcade** - The Climb (take one of three players and your team plays a real
+NBA team at once, eight tougher ones in a row), Higher or Lower and Mystery
+Player, with the full team builder behind a switch
 ![Arcade](site_pictures/arcade.png)
 
 ## Architecture
@@ -150,6 +150,10 @@ owed to waived players. Checked against the one season with a clean official
 comparison, 2023-24: all eight teams that actually paid tax are over the line
 here, and so are four more that finished within $2.5M of it
 (`dbt/basketball_intelligence/tests/assert_team_finances_flags_2023_24_taxpayers.sql`).
+
+Photos of players the NBA has no headshot for come from Wikimedia Commons, each
+with its author and licence in `dashboard/assets/player_photos.csv` and on the
+cards that show it (`scripts/build_player_photos.py`).
 
 ## Project layout
 
@@ -299,10 +303,12 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   Each game is graded on its first prediction, and once two model versions
   have graded games the track record shows each one's numbers too
   (`ridge-v1`, to December 2026, used Elo alone)
-- **Arcade**: games on top of the full history. *Higher or Lower* (which
+- **Arcade**: games on top of the full history. *The Climb* is a run of
+  best-of-seven series against real team-seasons, one pick before each.
+  *Higher or Lower* (which
   player-season averaged more, streak scoring), *Mystery Player* (identify a
-  notable season from progressively revealed clues) and *Build a team*:
-  pick an 8-man rotation from one season or all-time under a credit budget
+  notable season from progressively revealed clues) and *Build a
+  whole team*: pick an 8-man rotation from one season or all-time under a credit budget
   and choose who starts, or draft one spot at a time by picking one of three
   offered players (a hidden 34-40 credit budget decides who is offered), then
   see a projected record (1,000 simulated seasons, stable for the same

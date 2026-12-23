@@ -38,11 +38,6 @@ def test_card_leaves_out_an_unknown_age(age):
     assert "age" not in cards.player_card(_row(age=age)).split('class="bip-pc-meta"')[1]
 
 
-def test_stat_html_shows_value_and_label():
-    out = cards.stat_html("6.2", "RPG", "#0ca30c")
-    assert ">6.2<" in out and ">RPG<" in out and "#0ca30c" in out
-
-
 def test_ages_count_back_from_the_first_known_age(con):
     pool = arcade_data.arcade_pool()
     known = pool.dropna(subset=["age"])

@@ -1,5 +1,4 @@
-"""The Arcade's player-season card (headshot, name, season, team, age) and
-the big stat that sits at the bottom of a Higher or Lower card."""
+"""The Arcade's player-season card (headshot, name, season, team, age)."""
 
 import html
 
@@ -22,16 +21,8 @@ def player_card(r, value_html: str = "") -> str:
         meta.append(f"<span>age <b>{int(age)}</b></span>")
     return (
         f'<div class="bip-card bip-pc" style="border-top:3px solid {tc}">'
-        f"{media.avatar_html(int(r.player_id), r.player, size=88, ring=tc)}"
+        f"{media.avatar_html(int(r.player_id), r.player, size=128, ring=tc)}"
         f'<div class="bip-pc-name">{html.escape(r.player)}</div>'
         f'<div class="bip-pc-meta">{" <span>&middot;</span> ".join(meta)}</div>'
-        f"{value_html}</div>"
-    )
-
-
-def stat_html(value: str, label: str, color: str) -> str:
-    """The big stat at the bottom of a Higher or Lower card."""
-    return (
-        f'<div class="bip-pc-val" style="color:{color}">{value}'
-        f'<span class="lbl">{label}</span></div>'
+        f"{value_html}{media.credit_html(int(r.player_id))}</div>"
     )
