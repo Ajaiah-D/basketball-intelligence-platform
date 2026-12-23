@@ -3,6 +3,7 @@ Player draw from, and the team builder's impact tables."""
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from core.constants import COMPLETE_BOX_SCORE_FIRST_SEASON
@@ -97,17 +98,41 @@ def all_team_net_ratings() -> pd.DataFrame:
     )
 
 
-def climb_teams() -> pd.DataFrame:
-    """Every finished team-season The Climb can send out: season, team,
-    team_id, team_name, wins, losses and net_rating. The season being played
-    is left out, since its records still move."""
+def five_available() -> bool:
+    """Whether Starting Five can run: player ratings and positions."""
+    return player_impact_available() and objects_exist("main_marts.mart_player_bio")
+
+
+def five_players() -> pd.DataFrame:
+    """The impact pool with each player's listed position ("G", "F-C", ...)."""
     return q(
         """
-        select season, team_abbreviation as team, team_id, team_name, wins, losses, net_rating
+        select i.season, i.player_id, i.player, i.team, i.gp, i.ppg, i.rpg, i.apg,
+               i.impact, i.usage, b.position
+        from main.player_impact i
+        join main_marts.mart_player_bio b using (player_id)
+        order by i.impact desc, i.player_id, i.season
+        """
+    )
+
+
+def finished_teams() -> pd.DataFrame:
+    """Every finished team-season: season, team, team_id, team_name, wins,
+    losses and net_rating. The season being played is left out, since its
+    records still move."""
+    return q(
+        """
+        select season, team_abbreviation as team, team_id, team_name,
+               cast(wins as integer) as wins, cast(losses as integer) as losses, net_rating
         from main_marts.mart_team_season
-        where season >= ? and net_rating is not null and games_played >= 50
+        where net_rating is not null and games_played >= 50
           and season < (select max(season) from main_marts.mart_player_season)
         order by season, team_abbreviation
-        """,
-        (COMPLETE_BOX_SCORE_FIRST_SEASON,),
+        """
     )
+
+
+def league_ratings() -> np.ndarray:
+    """The net ratings of the last finished season's teams."""
+    teams = finished_teams()
+    return teams.loc[teams["season"] == teams["season"].max(), "net_rating"].to_numpy(dtype=float)

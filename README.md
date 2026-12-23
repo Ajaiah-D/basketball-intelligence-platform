@@ -44,9 +44,8 @@ scorer and a link to the game, or tip-offs with the model's pick
 pick, chance and margin, plus its track record
 ![Predictions](site_pictures/predictions.png)
 
-**Arcade** - The Climb (take one of three players and your team plays a real
-NBA team at once, eight tougher ones in a row), Higher or Lower and Mystery
-Player, with the full team builder behind a switch
+**Arcade** - Starting Five (five quick picks, then see how many games they
+win against the 73-9 record), Higher or Lower and Mystery Player, with the full team builder behind a switch
 ![Arcade](site_pictures/arcade.png)
 
 ## Architecture
@@ -303,8 +302,9 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   Each game is graded on its first prediction, and once two model versions
   have graded games the track record shows each one's numbers too
   (`ridge-v1`, to December 2026, used Elo alone)
-- **Arcade**: games on top of the full history. *The Climb* is a run of
-  best-of-seven series against real team-seasons, one pick before each.
+- **Arcade**: games on top of the full history. *Starting Five* offers
+  three players for each spot, then plays the finished team through a season and
+  says what each pick was worth.
   *Higher or Lower* (which
   player-season averaged more, streak scoring), *Mystery Player* (identify a
   notable season from progressively revealed clues) and *Build a

@@ -442,16 +442,12 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
 
 .bip-credit {{ display: block; margin-top: .6rem; font-size: .68rem; color: {MUTED} !important;
                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-/* The Climb: a step per opponent, and the team as a row of faces */
-.bip-climb {{ display: flex; align-items: center; gap: 1rem; margin: .4rem 0 1rem; font-size: .9rem; }}
-.bip-climb b {{ white-space: nowrap; }}
-.bip-steps {{ display: flex; align-items: flex-end; gap: 4px; flex: 1; height: 26px; }}
-.bip-steps span {{ flex: 1; height: 30%; background: {rgba(INK, 0.14)}; }}
-.bip-steps span:nth-child(n+3) {{ height: 48%; }}
-.bip-steps span:nth-child(n+5) {{ height: 66%; }}
-.bip-steps span:nth-child(n+7) {{ height: 100%; }}
-.bip-steps .done {{ background: {BRAND}; }}
-.bip-steps .now {{ box-shadow: inset 0 0 0 2px {HERE}; }}
+/* Starting Five: the lineup as a row of faces, and the final record */
+.bip-five-record {{ font-family: {DISPLAY_FONT}; font-size: 4.6rem; font-weight: 800;
+                    line-height: 1; color: {INK}; }}
+.bip-empty {{ display: inline-block; width: 56px; height: 56px; border-radius: 50%;
+              vertical-align: middle; border: 2px dashed {BASELINE}; }}
+.bip-empty.now {{ border: 2px solid {HERE}; }}
 .bip-mates {{ display: flex; flex-wrap: wrap; gap: .9rem; }}
 .bip-mate {{ width: 68px; text-align: center; }}
 .bip-mate small {{ display: block; font-size: .72rem; color: {INK_2}; margin-top: .2rem;
@@ -706,14 +702,15 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
   .block-container {{ padding-left: .9rem; padding-right: .9rem; padding-top: 4rem;
                       padding-bottom: 16rem; }}
   [data-testid="stMainBlockContainer"]::before {{ display: none; }}
-  /* The Climb's three choices as short rows, so they fit one phone screen. */
+  /* Starting Five's three choices as short rows, so they fit one phone screen. */
   .bip-pick {{ display: flex; align-items: center; gap: .8rem; text-align: left; padding: .6rem .8rem;
                margin-bottom: 0; }}
-  .bip-pick-face {{ zoom: .6; flex: none; }}
+  .bip-pick-face {{ zoom: .5; flex: none; }}
   .bip-pick-text {{ min-width: 0; }}
   .bip-pick .bip-pc-name {{ font-size: 1.15rem; margin-top: 0; }}
   .bip-pick .bip-pc-meta {{ justify-content: flex-start; margin-top: .15rem; font-size: .82rem; }}
   .bip-pick .bip-credit {{ margin-top: .15rem; }}
+  .bip-pick span.bip-credit {{ display: none; }}
   /* a smaller brand, so the app menu (the theme switch) fits beside it */
   header[data-testid="stHeader"] [data-testid="stToolbar"]::before {{
     font-size: 1.05rem; margin: 0 .4rem 0 .5rem; padding-left: 1.75rem; background-size: 1.45rem; }}
@@ -729,6 +726,8 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
   .bip-hero-title {{ font-size: 1.45rem; }}
   .bip-hero-spot {{ text-align: left; }}
   .bip-foe {{ flex-wrap: nowrap; }}
+  .bip-mates {{ gap: .3rem; justify-content: space-between; }}
+  .bip-mate {{ width: 60px; }}
   [data-testid="stMarkdownContainer"] h2 {{ font-size: 1.45rem; }}
   /* Predictions: narrower fixed columns and a shorter bar, so the matchup
      keeps room for "NYK @ BOS" on a 360px screen. */
