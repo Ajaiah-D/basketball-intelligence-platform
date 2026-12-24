@@ -2,7 +2,7 @@
 
 The next week's games are a compact list, one table a day, each row the
 matchup with the model's favourite marked (lib/matchup.py, the format the
-Schedule page uses too), its chance and the margin it expects. Below it,
+Games page uses too), its chance and the margin it expects. Below it,
 the track record: three numbers, the details behind them, and the latest
 settled games.
 """
@@ -96,12 +96,12 @@ def _upcoming_section(upcoming: pd.DataFrame) -> None:
         for day, group in _upcoming(upcoming).groupby("day_et", sort=True):
             st.markdown(_day_table(day, group), unsafe_allow_html=True)
     if st.button(
-        "Later games are on the Schedule page",
-        key="pred_to_schedule",
+        "Later games are on the Games page",
+        key="pred_to_games",
         type="tertiary",
         icon=":material/calendar_month:",
     ):
-        nav.go("schedule")
+        nav.go("games")
 
 
 def _track_record(upcoming: pd.DataFrame) -> bool:

@@ -8,7 +8,7 @@ import streamlit as st
 from dashboard.lib import glossary, media
 from dashboard.lib import theme as T
 from dashboard.lib.advanced_metrics import minutes_floor
-from dashboard.lib.cards import game_card
+from dashboard.lib.cards import game_grid
 from dashboard.lib.data import advanced, players, seasons
 from dashboard.lib.data import games as game_data
 from dashboard.lib.data import teams as team_data
@@ -228,10 +228,7 @@ def _standings(standings: pd.DataFrame) -> None:
 
 def _latest_games(games: pd.DataFrame) -> None:
     st.markdown("#### Latest games")
-    recent = games.head(9)
-    cols = st.columns(3)
-    for i, r in enumerate(recent.itertuples()):
-        cols[i % 3].markdown(game_card(r), unsafe_allow_html=True)
+    game_grid(games.head(9), "latest", "Overview", "overview")
 
 
 def render() -> None:

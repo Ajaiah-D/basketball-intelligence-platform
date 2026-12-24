@@ -8,9 +8,11 @@ game, a re-predicted game, a preseason game) and the real one the facts."""
 
 from datetime import date
 
+import duckdb
 import pandas as pd
 import pytest
 
+from dashboard.lib.data import core as data_core
 from dashboard.lib.data import schedule
 
 # The season conftest.py's schedule_warehouse holds.
@@ -95,6 +97,27 @@ def test_an_unscheduled_season_is_empty_with_the_columns(schedule_warehouse):
     games = schedule.schedule("1999-00")
     assert games.empty
     assert list(games.columns) == COLUMNS
+
+
+def test_results_stand_in_where_no_schedule_was_published(schedule_warehouse):
+    con = duckdb.connect(str(schedule_warehouse))
+    con.execute(
+        "insert into main_marts.fct_team_game by name select '1999-00' as season,"
+        " '0029900001' as game_id, date '1999-11-02' as game_date, 1 as home_team_id,"
+        " 'BOS' as home_team_abbreviation, 2 as away_team_id, 'NYK' as away_team_abbreviation,"
+        " 88 as home_points, 91 as away_points"
+    )
+    con.close()
+    data_core.clear_caches()
+    games = schedule.schedule("1999-00")
+    assert games[["game_id", "home_points", "away_points"]].values.tolist() == [
+        ["0029900001", 88, 91]
+    ]
+    assert bool(games["is_final"].iloc[0]) and pd.isna(games["tipoff_utc"].iloc[0])
+    assert schedule.month_counts("1999-00", 1999, 11) == {date(1999, 11, 2): 1}
+    assert schedule.schedule_seasons()["season"].iloc[-1] == "1999-00"
+    # A season that has a schedule isn't doubled by its results.
+    assert len(schedule.schedule(SEASON)) == 5
 
 
 def test_month_counts(schedule_warehouse):

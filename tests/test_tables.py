@@ -5,7 +5,7 @@ import pandas as pd
 
 from dashboard.lib import media, tables
 from dashboard.lib.tables import Col
-from dashboard.views import games
+from dashboard.views.games import game
 
 
 def test_html_table_escapes_text_and_applies_classes():
@@ -60,7 +60,7 @@ def _box() -> pd.DataFrame:
 
 def test_box_score_card(monkeypatch):
     monkeypatch.setattr(media, "team_logo_data_uri", lambda tid: None)
-    out = games.box_score_html(_box(), "BOS", "Home", 113, won=True)
+    out = game.box_score_html(_box(), "BOS", "Home", 113, won=True)
     assert '<td class="hi">30</td>' in out  # the team's top scorer
     assert "11-20" in out and "4-9" in out  # made-attempted
     assert "14-27" in out and "51.9%" in out  # team FG total and percentage

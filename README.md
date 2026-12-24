@@ -28,17 +28,13 @@ ranks in the league on 15 stats, then a breakdown of its players in each area
 **Team stats** - every team's ratings and Four Factors in one table
 ![Team stats](site_pictures/team-stats.png)
 
-**Games** - results browser; game detail with a score-margin flow chart and
-shot chart
+**Games** - today's games, or any day's from a calendar, or one team's season;
+click a finished game for its box score, score-margin flow chart and shot chart
 ![Games](site_pictures/games.png)
 
 **Finances** - every team's payroll against the cap, tax and apron lines,
 with a plain-English summary and the team's biggest contracts
 ![Finances](site_pictures/finances.png)
-
-**Schedule** - a month calendar with a day view: finals with each game's top
-scorer and a link to the game, or tip-offs with the model's pick
-![Schedule](site_pictures/schedule.png)
 
 **Predictions** - the next week of games as a compact list with the model's
 pick, chance and margin, plus its track record
@@ -266,16 +262,16 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   for either conference or the whole league. A player traded mid-season counts
   on each roster only for the games he played there, and the Players tables
   label him with both teams (CHI → BOS)
-- **Games**: results browser; game detail with box scores and, for games
-  with play-by-play ingested, a game-flow (score margin) chart and shot chart
-- **Schedule**: a month calendar, one cell per day with its game count. A
-  day opens as a list: finals with each game's top scorer and an "Open game"
-  button that goes to the Games page, or upcoming games with tip-off (Eastern)
-  and the model's pick. From 2024-25, upcoming games also get Scouting flags:
+- **Games**: opens on today's games. The arrows step a day, the calendar jumps
+  to any day back to 1979-80, and a team shows its whole season. A finished
+  game shows its top scorer and opens on its own page, with a link to share:
+  final score, box scores and, for games with play-by-play ingested, a
+  game-flow (score margin) chart and shot chart. An upcoming game shows its
+  tip-off (Eastern) and the model's pick. From 2024-25, a day's upcoming
+  games also get Scouting flags:
   a table of the plays that line up in each game on observed numbers (a team
   runs it 12+ times a game at or above league points per possession, and the
-  other team allows 0.05+ above league on it). Picking a team shows its
-  opponent on each day and its whole season with a running record
+  other team allows 0.05+ above league on it)
 - **Finances**: every team's payroll for a season against that year's salary
   cap, luxury tax and (2023-24 on) apron lines, with an explainer of what the
   lines mean. Each team gets a plain-English summary, its biggest contracts,
@@ -292,7 +288,7 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   settle: accuracy, Brier score and margin error, a calibration chart (how
   often a 70% favorite actually won) in a collapsed section, and the 10 most
   recent results with ✓/✗, all read from the `mart_settled_predictions`
-  mart. Later games are on the Schedule page. The model (`ridge-v2`, from
+  mart. Later games are on the Games page. The model (`ridge-v2`, from
   December 2026) weighs Elo ratings, each team's average margin this season
   and over its last 10 games, and whether it is on the second night of a
   back-to-back. For a scheduled game these are worked out forward

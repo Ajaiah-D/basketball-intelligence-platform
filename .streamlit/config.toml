@@ -46,4 +46,4 @@ gatherUsageStats = false
 fileWatcherType = "none"
 
 # Written by scripts/stamp_release.py.
-# App code: 869c44422195
+# App code: b19788b2903a

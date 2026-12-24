@@ -348,9 +348,9 @@ TERMS = {
         "the name that sorts first."
     ),
     "Model pick": (
-        "The team the model gives the better chance of winning, in bold in "
-        "its team colour, with that chance. Under 55% neither team is "
-        "marked and the game reads as a toss-up."
+        "The team the model gives the better chance of winning, highlighted "
+        "with that chance. Under 55% neither team is marked and the game "
+        "reads as a toss-up."
     ),
     "Result": "W or L, then the score with this team's points first.",
     "Record": "Wins and losses after each game, counting finished games only.",

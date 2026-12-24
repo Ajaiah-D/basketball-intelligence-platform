@@ -468,8 +468,7 @@ def shot_chart(pbp: pd.DataFrame, home: str, away: str) -> go.Figure:
     shots = pbp[pbp["is_field_goal"] & pbp["shot_x"].notna()].copy()
     shots["shot_y"] = shots["shot_y"].clip(upper=420)
     fig = go.Figure()
-    for team in (away, home):
-        color = T.team_mark(team)
+    for team, color in zip((away, home), T.team_mark_pair(away, home), strict=True):
         tshots = shots[shots["team_tricode"] == team]
         for result, symbol, filled in (("Made", "circle", True), ("Missed", "x-thin", False)):
             sub = tshots[tshots["shot_result"] == result]

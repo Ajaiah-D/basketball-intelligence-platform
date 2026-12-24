@@ -8,6 +8,7 @@ for legibility on the dark surface (identity accents on UI chrome, not chart
 series colors)."""
 
 import html
+import math
 
 from core import teams
 from dashboard.lib import page_art
@@ -213,6 +214,42 @@ def team_mark(abbr: str) -> str:
     return on_light(c) if is_light() else c
 
 
+def _lab(color: str) -> tuple[float, float, float]:
+    """CIELAB (D65), where equal distances look about equally different."""
+    h = color.lstrip("#")
+    r, g, b = (
+        v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+        for v in (int(h[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    )
+    x, y, z = (
+        v ** (1 / 3) if v > 0.008856 else 7.787 * v + 16 / 116
+        for v in (
+            (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505,
+            0.2126 * r + 0.7152 * g + 0.0722 * b,
+            (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089,
+        )
+    )
+    return 116 * y - 16, 500 * (x - y), 200 * (y - z)
+
+
+_MARKS_APART = 40.0  # closer than this, two teams' dots read as one colour
+
+
+def marks_apart(a: str, b: str) -> bool:
+    return math.dist(_lab(a), _lab(b)) >= _MARKS_APART
+
+
+def team_mark_pair(away: str, home: str) -> tuple[str, str]:
+    """Two teams' chart marks on one chart. When their colours are too close
+    to tell apart, the home team takes a neutral or, against a silver team,
+    the accent blue."""
+    first, second = team_mark(away), team_mark(home)
+    for color in (second, CHART.INK, ACCENT):
+        if marks_apart(first, color):
+            return first, color
+    return first, second
+
+
 class _Chart:
     """The neutral tokens as real colours for this visitor's theme, read at
     the moment a chart is built (CHART.INK, CHART.GRID, ...). Right on every
@@ -311,7 +348,7 @@ h2 {{ font-size: 2.3rem; text-transform: uppercase; }}
 h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
 /* the big numbers and titles drawn by this file's own cards */
 .bip-hero-title, .bip-kpi-value, .bip-val, .bip-hero-spot .val, .bip-pc-val,
-.bip-box-head .sc, .bip-game-line .sc, .bip-lead-val {{
+.bip-box-head .sc, .bip-game-line .sc, .bip-score .sc, .bip-lead-val {{
   font-family: {DISPLAY_FONT}; letter-spacing: .01em; }}
 /* accent bar before section headers (the h4 "#### ..." markdown blocks) */
 [data-testid="stMarkdownContainer"] h4::before {{
@@ -557,6 +594,37 @@ h4 {{ font-weight: 700; font-size: 1.45rem; text-transform: uppercase; }}
 .bip-game-line .tm.winner {{ color: {INK}; font-weight: 800; }}
 .bip-game-line .sc {{ font-weight: 700; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: {INK_2}; }}
 .bip-game-line .sc.winner {{ color: {INK}; font-weight: 800; }}
+/* a game to come: neither side faded, and no lift, since it doesn't open */
+.bip-game.next .bip-game-line .tm {{ opacity: 1; color: {INK}; font-weight: 700; }}
+/* the model's chance sits where a finished game has its score */
+.bip-game.next .sc {{ opacity: 1; color: {MUTED}; }}
+.bip-game.next .sc.pick {{ font-size: 1.55rem; line-height: 1.1; color: {BRAND}; }}
+.bip-game-foot .pick {{ color: {INK}; font-weight: 700; font-size: .88rem; }}
+.bip-game.next:hover {{ transform: none; border-color: transparent; }}
+.bip-game-foot {{ font-size: .78rem; color: {MUTED}; margin-top: .35rem; }}
+
+/* lib/cards.py game_grid: each card is covered by an invisible button */
+[class*="st-key-game_grid_"] {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }}
+[class*="st-key-game_grid_"] .bip-game {{ margin-bottom: 0; }}
+[class*="st-key-game_grid_"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0; }}
+[class*="st-key-gamecard_"] {{ position: relative; }}
+[class*="st-key-gamecard_"]:hover .bip-game {{ transform: translateY(-2px);
+                                             border-color: {rgba(BRAND, 0.55)}; }}
+[class*="st-key-gamecard_"] [class*="st-key-open_game_"] {{ position: absolute; inset: 0;
+                                             width: 100%; height: 100%; }}
+[class*="st-key-open_game_"] * {{ width: 100%; height: 100%; }}
+[class*="st-key-open_game_"] button {{ opacity: 0; }}
+[class*="st-key-gamecard_"]:has(button:focus-visible) .bip-game {{ outline: 2px solid {BRAND};
+                                             outline-offset: 2px; }}
+
+/* ---- one game's final score ---- */
+.bip-score .day {{ font-size: .8rem; color: {MUTED}; margin-bottom: .6rem; }}
+.bip-score .sides {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; }}
+.bip-score .tm {{ display: flex; align-items: center; gap: .3rem; font-weight: 700; color: {INK_2}; }}
+.bip-score .sc {{ font-size: 3rem; line-height: 1.15; color: {MUTED};
+                  font-variant-numeric: tabular-nums; }}
+.bip-score .winner .tm, .bip-score .winner .sc {{ color: {INK}; }}
+.bip-score .top {{ font-size: .88rem; color: {INK_2}; }}
 
 /* ---- standings table ---- */
 table.bip-table {{ width: 100%; border-collapse: collapse; font-size: .85rem; }}
@@ -615,7 +683,12 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
 .bip-box-head .sc.winner {{ color: {INK}; }}
 .bip-box-dnp {{ font-size: .75rem; color: {MUTED}; margin-top: .55rem; }}
 
-/* ---- Schedule page (views/schedule.py): month calendar and day rows ----
+/* ---- Games page (views/games/day.py): the day bar and the calendar ---- */
+.bip-day {{ font-family: {DISPLAY_FONT}; font-size: 1.35rem; color: {INK}; text-align: center;
+            min-width: 15.5rem; }}  /* the arrows stay put day to day */
+.bip-day .now {{ color: {BRAND}; }}
+.st-key-games_step [data-testid="stMarkdownContainer"] {{ margin-bottom: 0; }}
+/*
    Scoped to the page's keyed containers (Streamlit gives a container with
    key=k the class st-key-k). A day button's label is "23 *12 games*": the
    italic detail follows a middle dot here and drops to a small second line
@@ -636,10 +709,6 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
 .st-key-sched_cal button em::before {{ content: "· "; }}
 .bip-sched-head {{ font-size: .68rem; text-transform: uppercase; letter-spacing: .08em;
                    color: {MUTED}; font-weight: 700; margin-bottom: .2rem; }}
-.st-key-sched_dayview {{ max-width: 760px; }}
-.st-key-sched_finals {{ gap: .25rem; }}
-.bip-sched-row {{ font-size: .95rem; color: {INK_2}; font-variant-numeric: tabular-nums; }}
-.bip-sched-row b {{ color: {INK}; font-weight: 800; }}
 .bip-pct {{ display: grid; grid-template-columns: 1fr auto; column-gap: .6rem; row-gap: .3rem;
             align-items: baseline; margin: .55rem 0 .7rem; font-size: .9rem; max-width: 420px; }}
 .bip-pct-track {{ grid-column: 1 / -1; }}
@@ -651,7 +720,8 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
 .bip-pct-num {{ white-space: nowrap; color: {MUTED}; font-size: .82rem; }}
 .bip-pct-num b {{ color: {INK}; }}
 .bip-pct-raw {{ grid-column: 1 / -1; color: {MUTED}; font-size: .8rem; }}
-.st-key-sched_dayview:has(.bip-flags) {{ max-width: 920px; }}
+.st-key-games_flags {{ max-width: 920px; }}
+.st-key-games_coming {{ max-width: 760px; }}
 .bip-flags td {{ vertical-align: middle; white-space: nowrap; }}
 .bip-flags tr.bip-flag-first td {{ border-top: 1px solid {BASELINE}; }}
 .bip-flags .bip-flag-game {{ font-weight: 800; color: {INK}; white-space: nowrap; }}
@@ -716,10 +786,7 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
     font-size: 1.05rem; margin: 0 .4rem 0 .5rem; padding-left: 1.75rem; background-size: 1.45rem; }}
   [data-testid="stToolbar"] > div > div:last-child {{ min-width: 0; }}
   div[data-testid="stColumn"]:has(.bip-kpi),
-  div[data-testid="stColumn"]:has(.bip-game) {{
-    min-width: calc(50% - .5rem) !important;
-    flex: 1 1 calc(50% - .5rem) !important;
-  }}
+  [class*="st-key-game_grid_"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
   .bip-kpi-value {{ font-size: 1.4rem; }}
   .bip-card {{ padding: .8rem .95rem; }}
   .bip-hero {{ flex-wrap: wrap; padding: 1rem 1.1rem; }}
@@ -756,7 +823,10 @@ table.bip-table tr.bip-foot .pct {{ font-size: .68rem; color: {MUTED}; font-weig
                                  overflow: hidden; text-overflow: clip; }}
   .st-key-sched_cal button em::before {{ content: none; }}
   .bip-sched-wd {{ font-size: .58rem; letter-spacing: .02em; }}
-  .bip-sched-row {{ font-size: .82rem; }}
+  /* the day and its arrows take a row of their own, the arrows at its ends */
+  [data-testid="stLayoutWrapper"]:has(> .st-key-games_step) {{ flex: 1 0 100% !important; }}
+  .st-key-games_step {{ justify-content: space-between; }}
+  .bip-day {{ font-size: 1.2rem; min-width: 0; }}
 }}
 </style>
 """

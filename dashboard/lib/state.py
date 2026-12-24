@@ -9,6 +9,6 @@ SEASON_KEY = "season"
 # with SEASON_KEY, before switching there. The Players page reads it once.
 PLAYERS_PICK_KEY = "players_preset_pick"
 
-# A game for the Games page to open: the Schedule page sets its game_id
-# here, with SEASON_KEY, before switching there. The Games page reads it once.
-GAMES_PICK_KEY = "games_preset_pick"
+# Where a game was opened from, which is where its Back button goes: {"label",
+# "page" (a name registered in nav.py), "query"}. nav.open_game sets it.
+GAMES_FROM_KEY = "games_from"

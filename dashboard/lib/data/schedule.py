@@ -1,12 +1,14 @@
-"""The season schedule for the Schedule page: every regular-season game
-with its result, the model's latest prediction and the top scorer; how
-many games each day of a month has; and one team's season with its
-running record.
+"""The season schedule for the Games page: every regular-season game with
+its result, the model's latest prediction and the top scorer; how many
+games each day of a month has; and one team's season with its running
+record.
 
 Reads only objects every published warehouse has: stg_schedule (the
-published schedule, played and unplayed games), fct_team_game (results),
-stg_player_game_logs (top scorers) and, when present, the predictions
-table. tipoff_utc is returned as stg_schedule has it, a UTC time without a
+published schedule, played and unplayed games, from 2007-08),
+fct_team_game (results), stg_player_game_logs (top scorers) and, when
+present, the predictions table. A game the published schedule lacks (all
+of them before 2007-08) comes from its result, without a tip-off.
+tipoff_utc is returned as stg_schedule has it, a UTC time without a
 zone; showing it in Eastern time is the page's job.
 """
 
@@ -18,6 +20,25 @@ import pandas as pd
 
 from . import predictions
 from .core import q
+
+# Every regular-season game: the published schedule's, then any result it lacks.
+_GAMES = """(
+            select
+                season, game_id, game_date, tipoff_utc,
+                home_team_id, home_team_abbreviation,
+                away_team_id, away_team_abbreviation
+            from main_staging.stg_schedule
+            where is_regular_season
+            union all
+            select
+                season, game_id, game_date, null::timestamp,
+                home_team_id, home_team_abbreviation,
+                away_team_id, away_team_abbreviation
+            from main_marts.fct_team_game r
+            where not exists (
+                select 1 from main_staging.stg_schedule p where p.game_id = r.game_id
+            )
+        )"""
 
 _TEAM_COLUMNS = ["opponent", "is_home", "result", "record"]
 
@@ -34,7 +55,7 @@ def schedule(season: str) -> pd.DataFrame:
     (predictions.LATEST_PREDICTIONS_SQL), null when there is none.
     """
     games = q(
-        """
+        f"""
         -- The game's highest scorer; a tie goes to the name that sorts first.
         with top_scorers as (
             select game_id, player_name as top_scorer, points as top_points
@@ -69,15 +90,15 @@ def schedule(season: str) -> pd.DataFrame:
             f.game_id is not null    as is_final,
             t.top_scorer,
             t.top_points
-        from main_staging.stg_schedule s
+        from {_GAMES} s
         left join main_marts.fct_team_game f
                on f.game_id = s.game_id
               and not (f.home_points = 0 and f.away_points = 0)
         left join top_scorers t
                on t.game_id = s.game_id
               and f.game_id is not null
-        where s.season = ? and s.is_regular_season
-        order by s.tipoff_utc, s.game_id
+        where s.season = ?
+        order by s.game_date, s.tipoff_utc, s.game_id
         """,
         (season, season),
     )
@@ -104,18 +125,17 @@ def schedule(season: str) -> pd.DataFrame:
 
 
 def schedule_seasons() -> pd.DataFrame:
-    """Every season the published schedule holds, newest first, with the
+    """Every season with games, played or scheduled, newest first, with the
     first and last day of its regular season (first_day, last_day, as
     dates). The sidebar's seasons come from the game logs instead, so a
     season scheduled but not yet started is only here."""
     df = q(
-        """
+        f"""
         select
             season,
             min(game_date) as first_day,
             max(game_date) as last_day
-        from main_staging.stg_schedule
-        where is_regular_season
+        from {_GAMES}
         group by season
         order by season desc
         """
@@ -129,10 +149,10 @@ def month_counts(season: str, year: int, month: int) -> dict[date, int]:
     """{day: regular-season games} for each day of the month that has any;
     a day without games is absent, and a month without any is {}."""
     df = q(
-        """
+        f"""
         select game_date, count(*) as games
-        from main_staging.stg_schedule
-        where season = ? and is_regular_season
+        from {_GAMES}
+        where season = ?
           and year(game_date) = ? and month(game_date) = ?
         group by game_date
         order by game_date

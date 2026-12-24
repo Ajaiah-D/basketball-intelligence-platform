@@ -1,7 +1,7 @@
 """One game's matchup on a single line, with the model's favourite marked,
 and its tip-off time.
 
-The Schedule page's upcoming games and the Predictions page share this
+The Games page's upcoming games and the Predictions page share this
 format, so a pick reads the same everywhere: `NYK @ BOS · 65%`, the
 favourite bold in its team colour. Each abbreviation appears once and the
 probability once - the bold says whose percentage it is. The Predictions
@@ -69,6 +69,27 @@ def favourite_matchup_html(away: str, home: str, home_win_prob: float | None) ->
         return line
     _, pct = favourite_pct(home_win_prob)
     return f"{line} · {'toss-up' if _toss_up(pct) else f'{pct}%'}"
+
+
+def pick(away: str, home: str, home_win_prob: float | None) -> tuple[str, int] | None:
+    """The team the model favours and its whole-number chance; ("", chance) for
+    a toss-up, None when there is no prediction."""
+    if home_win_prob is None or is_missing(home_win_prob):
+        return None
+    home_fav, pct = favourite_pct(home_win_prob)
+    return ("" if _toss_up(pct) else home if home_fav else away), pct
+
+
+def pick_html(away: str, home: str, home_win_prob: float | None) -> str:
+    """'BOS 65%', bold and in the team's colour; 'Toss-up'; '-' without a
+    prediction."""
+    found = pick(away, home, home_win_prob)
+    if found is None:
+        return "-"
+    team, pct = found
+    if not team:
+        return "Toss-up"
+    return f'<b style="color:{T.team_ink(team)}">{html.escape(team)} {pct}%</b>'
 
 
 def chance_html(away: str, home: str, home_win_prob: float | None) -> str:

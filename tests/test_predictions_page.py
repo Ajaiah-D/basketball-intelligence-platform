@@ -282,13 +282,13 @@ def test_no_games_in_the_next_seven_days_is_one_line(with_predictions_db, monkey
     assert "No games in the next 7 days." in _infos(at)
 
 
-def test_the_schedule_link_opens_the_schedule_page(with_predictions_db, monkeypatch):
+def test_the_later_games_link_opens_the_games_page(with_predictions_db, monkeypatch):
     sent: list[str] = []
     monkeypatch.setattr(nav, "go", sent.append)
     at = _run(monkeypatch)
-    link = next(b for b in at.button if "Schedule" in b.label)
+    link = next(b for b in at.button if b.key == "pred_to_games")
     link.click().run()
-    assert sent == ["schedule"]
+    assert sent == ["games"]
 
 
 # --- Track record --------------------------------------------------------------

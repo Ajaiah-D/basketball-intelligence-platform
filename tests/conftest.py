@@ -329,7 +329,7 @@ def warehouse_for_team_builder(warehouse_with_player_impact):
 
 # --- A tiny season schedule --------------------------------------------------------
 #
-# For data/schedule.py and the Schedule page. One synthetic season covers the
+# For data/schedule.py and the Games page. One synthetic season covers the
 # shapes: a tie for top scorer, a neutral-site game whose result is oriented
 # the other way, a cancelled 0-0 game, a re-predicted game, a preseason game.
 # A second, earlier season is scheduled too (one game), and the sidebar's list
@@ -431,6 +431,9 @@ def _build_schedule_warehouse(path, with_predictions=True):
                 {
                     "season": SCHEDULE_SEASON,
                     "game_id": gid,
+                    "game_date": pd.Timestamp(
+                        next(day for g, day, *_ in _SCHEDULE_GAMES if g == gid)
+                    ).date(),
                     "home_team_id": _SCHEDULE_IDS[home],
                     "home_team_abbreviation": home,
                     "away_team_id": _SCHEDULE_IDS[away],

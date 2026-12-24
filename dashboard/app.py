@@ -109,7 +109,6 @@ from dashboard.views import (
     overview,
     players,
     predictions,
-    schedule,
     teams,
 )
 
@@ -124,9 +123,6 @@ explore = {
     "games": st.Page(
         games.render, title="Games", icon=":material/sports_basketball:", url_path="games"
     ),
-    "schedule": st.Page(
-        schedule.render, title="Schedule", icon=":material/calendar_month:", url_path="schedule"
-    ),
     "arcade": st.Page(
         arcade.render, title="Arcade", icon=":material/stadia_controller:", url_path="arcade"
     ),
@@ -140,6 +136,13 @@ explore = {
         finances.render, title="Finances", icon=":material/payments:", url_path="finances"
     ),
 }
+# One game (/game?id=...): opened from the Games page or the Overview, so it has no place in the bar. A page of its own because a click on the bar's
+# current page does nothing, and "Games" must lead back to the scores.
+explore["game"] = st.Page(games.render_game, title="Game", url_path="game", visibility="hidden")
+# The Schedule is part of the Games page now; old links to it still arrive.
+explore["schedule"] = st.Page(
+    lambda: nav.go("games"), title="Schedule", url_path="schedule", visibility="hidden"
+)
 for name, page in explore.items():
     nav.register(name, page)
 nav_pages = list(explore.values())
