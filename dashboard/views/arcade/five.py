@@ -20,6 +20,13 @@ from dashboard.lib import theme as T
 from dashboard.lib.data import arcade as arcade_data
 from dashboard.views.arcade.team_builder.roster import last_team
 
+SHAPE_NAMES = {
+    "rebounding": "Rebounding",
+    "rim_protection": "Rim protection",
+    "passing": "Passing",
+    "threes": "Three-point shooting",
+}
+
 # Session-state keys.
 GAME = "five_game"
 BEST = "five_best"
@@ -39,6 +46,13 @@ def _start() -> None:
     st.session_state[GAME] = game
 
 
+def _model() -> five.Model:
+    """An average team is the average of the real rotations, which are better
+    than whole rosters: an eight-man team has no end of the bench."""
+    average = float(arcade_data.lineup_teams()["value"].mean()) / sim.STARTERS
+    return five.Model(float(arcade_data.player_impact_meta()["value_scale"]), average)
+
+
 def _take(label: int) -> None:
     game = st.session_state.get(GAME)
     if game is None or game["wins"] is not None or label not in game["offers"][-1]:
@@ -48,12 +62,7 @@ def _take(label: int) -> None:
     if len(game["picks"]) < len(five.SPOTS):
         _deal(game, players)
         return
-    parts = five.profile(five.values(players, game["picks"]))
-    model = five.lineup_model(arcade_data.lineup_teams())
-    season = sim.simulate_season_once(
-        five.rating(parts, model), arcade_data.league_ratings(), np.random.default_rng()
-    )
-    game["wins"] = int(season["wins"])
+    game["wins"] = five.record(players["value"].loc[game["picks"]].tolist(), _model())
     st.session_state[BEST] = max(st.session_state.get(BEST, 0), game["wins"])
 
 
@@ -96,7 +105,9 @@ def _verdict(wins: int, team: pd.Series) -> str:
     if wins > five.RECORD_WINS:
         return "The best season in NBA history. The record was 73-9, by the 2015-16 Warriors."
     same = "Same record as" if int(team["wins"]) == wins else "Closest real team:"
-    return f"{same} the {name}. {five.RECORD_WINS + 1 - wins} more wins would break the record."
+    if wins < five.GOAL_WINS:
+        return f"{same} the {name}. {_wins(five.GOAL_WINS - wins)} short of a 60-win team."
+    return f"{same} the {name}. A 60-win team! The best ever went 73-9."
 
 
 def _wins(n: int) -> str:
@@ -116,7 +127,7 @@ def _result(game: dict[str, Any], players: pd.DataFrame) -> None:
     wins = game["wins"]
     team = five.closest_team(arcade_data.finished_teams(), wins)
     st.markdown(
-        '<div class="bip-hero bip-foe"><div><div class="bip-hero-sub">Your team finished</div>'
+        '<div class="bip-hero bip-foe"><div><div class="bip-hero-sub">Your team would finish</div>'
         f'<div class="bip-five-record">{wins}-{sim.SEASON_GAMES - wins}</div>'
         f'<div class="bip-hero-sub">{html.escape(_verdict(wins, team))}</div></div>'
         f"{media.team_logo_html(int(team['team_id']), str(team['team']), size=86)}</div>",
@@ -127,48 +138,48 @@ def _result(game: dict[str, Any], players: pd.DataFrame) -> None:
     again, best = st.columns([1, 3], vertical_alignment="center")
     again.button("Play again", key="five_again", type="primary", width="stretch", on_click=_start)
     best.caption(f"Your best this visit: {st.session_state.get(BEST, wins)} wins")
-    league = arcade_data.league_ratings()
     teams = arcade_data.lineup_teams()
-    model = five.lineup_model(teams)
-    parts = five.profile(five.values(players, game["picks"]))
-    usual = round(five.expected_wins(five.rating(parts, model), league))
+    model = _model()
+    picked = players.loc[game["picks"]]
 
     st.markdown("#### What each pick was worth")
     st.markdown(_lineup(players, game["picks"]), unsafe_allow_html=True)
     lines = []
-    for pick in five.review(players, game["picks"], game["offers"], league, model):
+    for pick in five.review(players, game["picks"], game["offers"], model):
         line = f"- **{pick.player}** {_worth(pick.wins)}."
         if pick.better:
             line += f" {pick.better} was worth {_wins(pick.better_by)} more."
         lines.append(line)
     st.markdown("\n".join(lines))
 
-    st.markdown("#### How they fit together")
-    talent, ball, boards = five.part_wins(parts, model, league)
+    st.markdown("#### What kind of team it is")
+    shape = {skill: five.on_floor(picked[skill].tolist(), 0.0) for skill in five.SHAPE}
     st.markdown(
-        "Wins gained or lost next to the average NBA team:\n"
-        f"- **Talent:** {talent:+d}\n"
-        f"- **Rebounding:** {boards:+d}\n"
-        f"- **Sharing the ball:** {ball:+d}"
-        + (" (too many players who need the ball)" if ball < 0 else "")
+        "\n".join(
+            f"- **{name}:** more than {five.ahead_of(teams, skill, shape[skill])}% of real teams"
+            for skill, name in SHAPE_NAMES.items()
+        )
     )
-    st.markdown("**The real teams built most like yours**")
+    st.markdown("**The real teams most like yours**")
+    value = five.on_floor(picked["value"].tolist(), model.average)
     st.markdown(
         "\n".join(
             f"- {t.season} {t.team_name}: {t.wins}-{t.losses}"
-            for t in five.similar_teams(teams, parts, model).itertuples()
+            for t in five.similar_teams(teams, value, shape, model).itertuples()
         )
     )
     with st.expander("Where the record comes from"):
         st.markdown(
-            f"Each player's value is how his team did with him on the court that season. How "
-            f"five players add up is learned from {len(teams)} real teams since 1996-97: talent "
-            "matters most, then rebounding, then not having too many players who need the ball. "
-            "Extra shooters, a lead passer or a shot blocker were tested too, and added almost "
-            "nothing beyond the players' own value.\n\n"
-            f"Your bench is average. This five wins about {usual} games in a typical season; "
-            "the record above is one season of 82 games against last season's teams, with the "
-            "luck that comes with it."
+            "**Player value.** How much better a player made his team that season: his box score, "
+            "adjusted for how the team really did with him on the court, which is where defense "
+            "shows up. Before 1996-97 only the box score exists.\n\n"
+            "**The record.** The five values are added up by minutes, with an average bench, and "
+            "turned into the wins such a team would typically get in an 82-game season, "
+            "going by how real teams' ratings turned into wins. There is no luck in it: the same five always get the same record.\n\n"
+            "**Why style doesn't change it.** We rated players on their past seasons and predicted "
+            "how good 776 real teams would be. Rebounding, rim protection, passing, shooting, "
+            "height and several stars sharing the ball barely changed the predictions once the "
+            "players' value was counted."
         )
 
 
@@ -186,7 +197,9 @@ def render_five() -> None:
         return
     spot = len(game["picks"])
     if spot == 0:
-        st.markdown("Pick a starting five, then see how many games they'd win. Can you beat 73-9?")
+        st.markdown(
+            "Pick a starting five, then see how many games they'd win. Can you build a 60-win team?"
+        )
     st.markdown(_lineup(players, game["picks"]), unsafe_allow_html=True)
     st.markdown(f"#### Pick your {five.SPOTS[spot][1].lower()}")
     for k, (col, label) in enumerate(

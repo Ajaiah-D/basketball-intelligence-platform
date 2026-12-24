@@ -18,6 +18,7 @@ from ml.player_impact import (
     build,
     costs_from_impact,
     fit_impact,
+    on_court_correction,
     relative_rates,
     write,
 )
@@ -55,6 +56,29 @@ def test_fit_impact_recovers_known_coefficients():
     assert coef[STATS.index("pts")] == pytest.approx(1.5, abs=0.2)
     assert coef[STATS.index("tov")] == pytest.approx(-2.0, abs=0.2)
     assert intercept == pytest.approx(0.0, abs=0.2)
+
+
+def test_on_court_correction_finds_the_player_the_box_score_misses():
+    """Ten players, two teams a season, reshuffled; player 0 is worth +5 and
+    his box score says nothing."""
+    rng = np.random.default_rng(1)
+    worth = np.array([5.0, *[0.0] * 11])
+    rows = []
+    for k in range(30):
+        order = rng.permutation(12)
+        for team in (order[:6], order[6:]):
+            for p in team:
+                others = [q for q in team if q != p]
+                pm36 = worth[p] + 4 * worth[others].mean()
+                rows.append((f"S{k:02d}", f"T{team[0]}", p, 2000.0, pm36 * 2000 / 36, 0.0))
+    df = pd.DataFrame(
+        rows, columns=["season", "team_abbreviation", "player_id", "mins", "pm", "impact"]
+    )
+    fix = on_court_correction(df, dict.fromkeys(df["season"].unique(), 1.0))
+    assert fix.idxmax() == 0 and fix[0] > 3
+    assert fix.drop(0).abs().max() < 1
+    # A season without plus-minus says nothing.
+    assert on_court_correction(df.assign(pm=np.nan), {"S00": 1.0}).empty
 
 
 def test_cost_tiers_run_one_to_twelve():
@@ -110,6 +134,7 @@ def _tiny_impact():
             "impact": [9.5],
             "usage": [1.6],
             "cost": [10],
+            "value": [4.5],
         }
     )
 
@@ -124,6 +149,9 @@ def _tiny_meta():
         "team_r2": 0.8,
         "team_mae": 2.0,
         "usage_league_total": 5.0,
+        "value_scale": 1.3,
+        "value_offset": 0.0,
+        "value_r2": 0.57,
         "coef_json": json.dumps({"intercept": 0.1, "pts": 0.5}),
     }
 
@@ -152,6 +180,7 @@ def test_write_creates_both_tables_with_the_exact_schema():
         "impact": "DOUBLE",
         "usage": "DOUBLE",
         "cost": "INTEGER",
+        "value": "DOUBLE",
     }
     meta_types = dict(
         con.execute(
@@ -169,6 +198,9 @@ def test_write_creates_both_tables_with_the_exact_schema():
         "team_r2": "DOUBLE",
         "team_mae": "DOUBLE",
         "usage_league_total": "DOUBLE",
+        "value_scale": "DOUBLE",
+        "value_offset": "DOUBLE",
+        "value_r2": "DOUBLE",
         "coef_json": "VARCHAR",
     }
     assert con.execute("select count(*) from player_impact").fetchone()[0] == 1
@@ -186,6 +218,9 @@ META_KEYS = {
     "team_r2",
     "team_mae",
     "usage_league_total",
+    "value_scale",
+    "value_offset",
+    "value_r2",
     "coef_json",
 }
 TRADED = 99

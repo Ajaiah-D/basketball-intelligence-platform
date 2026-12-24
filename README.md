@@ -45,7 +45,7 @@ pick, chance and margin, plus its track record
 ![Predictions](site_pictures/predictions.png)
 
 **Arcade** - Starting Five (five quick picks, then see how many games they
-win against the 73-9 record), Higher or Lower and Mystery Player, with the full team builder behind a switch
+win, with 60 the goal), Higher or Lower and Mystery Player, with the full team builder behind a switch
 ![Arcade](site_pictures/arcade.png)
 
 ## Architecture
@@ -303,9 +303,9 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   have graded games the track record shows each one's numbers too
   (`ridge-v1`, to December 2026, used Elo alone)
 - **Arcade**: games on top of the full history. *Starting Five* offers
-  three players for each spot, then plays the finished team through a season. How
-  the five add up (talent, rebounding, sharing the ball) is learned from the 892
-  real teams since 1996-97, and the result names the ones built most like it.
+  three players for each spot, then says how many games the finished team would
+  typically win, from what each player was worth on the court, and which real
+  teams were most like it.
   *Higher or Lower* (which
   player-season averaged more, streak scoring), *Mystery Player* (identify a
   notable season from progressively revealed clues) and *Build a

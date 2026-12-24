@@ -26,6 +26,15 @@ Drummond, Mitchell Robinson - as the best players ever, because a team's
 rebounds are shared and the regression handed all the credit to whoever
 collected them. Fitting per-player on/off does not have that problem.
 
+Starting Five uses a second number, `value`. The box score sees steals, blocks
+and fouls but not on-ball defense, so `value` corrects impact by how each
+player's teams really did with him on the court, once his teammates are
+accounted for (on_court_correction). Tested by rating players on their past
+seasons only and predicting their next team's net rating (776 teams, 2000-01 to
+2025-26): R^2 .586, against .555 for impact alone. Adding team rebounding, ball
+use, passing, shooting, height, rim protection or steals to it gained under .01
+each, so the lineup's value is simply summed.
+
 This is a game rating, not a scouting tool. The holdout correlation is
 about 0.45: it orders players sensibly, it does not measure them precisely.
 
@@ -42,6 +51,7 @@ from datetime import UTC, datetime
 
 import numpy as np
 import pandas as pd
+from scipy.sparse.linalg import cg
 from sklearn.linear_model import Ridge
 
 from core import paths
@@ -63,6 +73,10 @@ MIN_TRAIN_MINUTES = 500
 TEAM_NET_WEIGHT = 0.7  # how much of the team's net rating is "not him"
 RIDGE_ALPHA = 5.0
 HOLDOUT_SEASONS = 5
+# How far on-court results may move a player from his box score: the prior
+# counts as this many thousand minutes. 10 and 30 tested alike, 1 worse.
+ON_COURT_PRIOR = 10.0
+NEIGHBOUR_WEIGHT = 0.6  # the seasons either side of the card's, against his own
 MIN_GP = 40
 MIN_MPG = 15.0
 # A league-average lineup's usage, written to the meta table for the simulator.
@@ -117,6 +131,7 @@ IMPACT_COLUMNS = [
     "impact",
     "usage",
     "cost",
+    "value",
 ]
 
 
@@ -228,6 +243,88 @@ def _calibrate(team_rows: pd.DataFrame, seasons: pd.DataFrame, net: pd.DataFrame
     }
 
 
+def on_court_correction(rows: pd.DataFrame, weights: dict[str, float]) -> pd.Series:
+    """player_id -> what to add to his impact, from on-court plus-minus.
+
+    Every player-team-season in `weights` says: his plus-minus per 36 is his
+    own worth plus that of the four teammates beside him (his team's others,
+    by minutes). Those are solved together, weighted by minutes and season,
+    and pulled towards no correction so that short stints barely move.
+    `rows` needs season, team_abbreviation, player_id, mins, pm and impact.
+    """
+    used = rows[rows["season"].isin(list(weights)) & rows["pm"].notna() & (rows["mins"] > 0)]
+    ids = pd.Index(used["player_id"].unique())
+    lhs = ON_COURT_PRIOR * np.eye(len(ids))
+    rhs = np.zeros(len(ids))
+    for (season, _), team in used.groupby(["season", "team_abbreviation"]):
+        if len(team) < PLAYERS_ON_FLOOR:
+            continue
+        at = ids.get_indexer(team["player_id"])
+        mins = team["mins"].to_numpy(float)
+        floor = np.tile(mins, (len(team), 1))
+        np.fill_diagonal(floor, 0.0)
+        floor *= (PLAYERS_ON_FLOOR - 1) / floor.sum(axis=1, keepdims=True)
+        np.fill_diagonal(floor, 1.0)
+        gap = team["pm"].to_numpy(float) / mins * 36.0 - floor @ team["impact"].to_numpy(float)
+        w = mins / 1000.0 * weights[str(season)]
+        lhs[np.ix_(at, at)] += floor.T @ (w[:, None] * floor)
+        rhs[at] += floor.T @ (w * gap)
+    if not len(ids):
+        return pd.Series(dtype=float)
+    fix, failed = cg(lhs, rhs, rtol=1e-8)  # well-conditioned: far quicker than a full solve
+    if failed:
+        raise RuntimeError("the on-court correction did not converge")
+    return pd.Series(fix, index=ids, dtype=float)
+
+
+def _values(rows: pd.DataFrame, seasons: pd.DataFrame) -> pd.Series:
+    """`value` for each row of `seasons`. Before plus-minus existed it is what
+    a player with that impact has been worth on average since."""
+    order = sorted(seasons["season"].unique())
+    value = pd.Series(np.nan, index=seasons.index, dtype=float)
+    measured = set(rows.loc[rows["pm"].notna(), "season"])
+    for i, season in enumerate(order):
+        if season not in measured:
+            continue
+        near = dict.fromkeys(order[max(0, i - 1) : i + 2], NEIGHBOUR_WEIGHT) | {season: 1.0}
+        mine = seasons["season"] == season
+        fix = seasons.loc[mine, "player_id"].map(on_court_correction(rows, near)).fillna(0.0)
+        value[mine] = seasons.loc[mine, "impact"] + fix
+    known = value.notna()
+    if not known.any():
+        return seasons["impact"].astype(float)
+    w = np.sqrt(seasons.loc[known, "mins"].to_numpy(float))
+    slope, base = np.polyfit(seasons.loc[known, "impact"].to_numpy(float), value[known], 1, w=w)
+    return value.fillna(base + slope * seasons["impact"])
+
+
+def _calibrate_value(rows: pd.DataFrame, seasons: pd.DataFrame, net: pd.DataFrame) -> dict:
+    """Net rating = offset + scale x a team's summed value, with every player
+    rated on earlier seasons only: what he brings to a new team, not a
+    description of the team he was measured on. Newcomers keep their impact."""
+    order = sorted(set(rows.loc[rows["pm"].notna(), "season"]))
+    teams = []
+    for i in range(2, len(order)):
+        past = {order[i - 2]: NEIGHBOUR_WEIGHT, order[i - 1]: 1.0}
+        before = seasons[seasons["season"] == order[i - 1]].set_index("player_id")["impact"]
+        rated = before.add(on_court_correction(rows, past), fill_value=np.nan)
+        now = rows[rows["season"] == order[i]].copy()
+        now["worth"] = now["player_id"].map(rated).fillna(now["impact"])
+        now["share"] = now["mins"] / now.groupby("team_abbreviation")["mins"].transform("sum")
+        now["part"] = now["share"] * PLAYERS_ON_FLOOR * now["worth"]
+        teams.append(now.groupby(["season", "team_abbreviation"], as_index=False)["part"].sum())
+    if not teams:
+        return {"value_scale": 1.0, "value_offset": 0.0, "value_r2": float("nan")}
+    fit = pd.concat(teams).merge(net, on=["season", "team_abbreviation"])
+    x, y = fit["part"].to_numpy(float), fit["net_rating"].to_numpy(float)
+    scale, offset = np.polyfit(x, y, 1)
+    return {
+        "value_scale": float(scale),
+        "value_offset": float(offset),
+        "value_r2": float(np.corrcoef(x, y)[0, 1] ** 2),
+    }
+
+
 def build(con) -> tuple[pd.DataFrame, dict]:
     """Fit the model and score every eligible player-season. Read-only."""
     team_rows = con.execute(TEAM_SEASON_SQL, [FIRST_SEASON]).df()
@@ -244,6 +341,11 @@ def build(con) -> tuple[pd.DataFrame, dict]:
     seasons["impact"] = _predict(seasons, coef, intercept)
 
     calibration = _calibrate(team_rows, seasons, net)
+    on_court = team_rows.merge(
+        seasons[["season", "player_id", "impact"]], on=["season", "player_id"]
+    )
+    seasons["value"] = _values(on_court, seasons)
+    calibration |= _calibrate_value(on_court, seasons, net)
 
     usage_num = seasons["fga"] + 0.44 * seasons["fta"] + seasons["tov"]
     mins = seasons["mins"].astype(float)
@@ -301,7 +403,8 @@ def write(con, impact_df: pd.DataFrame, meta: dict) -> None:
                    cast(apg as double)        as apg,
                    cast(impact as double)     as impact,
                    cast(usage as double)      as usage,
-                   cast(cost as integer)      as cost
+                   cast(cost as integer)      as cost,
+                   cast(value as double)      as value
             from _player_impact_src
         """)
         con.execute("""
@@ -314,6 +417,9 @@ def write(con, impact_df: pd.DataFrame, meta: dict) -> None:
                    cast(team_r2 as double)              as team_r2,
                    cast(team_mae as double)             as team_mae,
                    cast(usage_league_total as double)   as usage_league_total,
+                   cast(value_scale as double)          as value_scale,
+                   cast(value_offset as double)         as value_offset,
+                   cast(value_r2 as double)             as value_r2,
                    cast(coef_json as varchar)           as coef_json
             from _player_impact_meta_src
         """)

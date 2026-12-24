@@ -12,14 +12,7 @@ from dashboard.views import arcade
 from dashboard.views.arcade import five as page
 from dashboard.views.arcade import higher_lower as hl
 
-MODEL = five.Model(
-    base=22.0,
-    weights=np.array([1.8, -5.0, 1.5]),
-    low=np.array([-6.0, 4.7, -1.5]),
-    high=np.array([9.0, 5.6, 1.5]),
-    mean=np.array([1.4, 5.1, 0.0]),
-)
-LEAGUE = np.linspace(-8, 8, 30)
+MODEL = five.Model(scale=1.27, average=0.25)
 
 
 def _players(n=60):
@@ -29,9 +22,7 @@ def _players(n=60):
             "player": [f"Player {i}" for i in range(n)],
             "gp": 70,
             "ppg": 15.0,
-            "impact": np.linspace(5, -3, n),
-            "usage": 1.0,
-            "rebounding": 0.0,
+            "value": np.linspace(5, -3, n),
             "position": ["G", "F", "C", "G-F"] * (n // 4),
         }
     )
@@ -52,37 +43,26 @@ def test_an_offer_is_three_different_players_not_on_the_team():
     assert len(set(ids)) == five.OFFERS and not set(ids) & {0, 1, 2}
 
 
-def _wins(*starters):
-    return five.expected_wins(five.rating(five.profile(list(starters)), MODEL), LEAGUE)
+def test_an_average_five_wins_half_and_better_players_win_more():
+    assert five.record([MODEL.average] * 5, MODEL) == 41
+    assert five.record([2.5] * 5, MODEL) > 60
+    assert five.record([6.5] * 5, MODEL) > five.RECORD_WINS  # the best ever can be beaten
 
 
-def test_talent_and_rebounding_win_and_five_ball_handlers_cost():
-    average = _wins(*[five.AVERAGE] * 5)
-    assert _wins(*[(3.0, 0.95, 0.0)] * 5) > average + 10
-    assert _wins(*[(0.0, 0.95, 0.4)] * 5) > average
-    assert _wins(*[(0.0, 1.2, 0.0)] * 5) < average
-
-
-def test_fit_stops_at_the_most_extreme_real_team():
-    heavy, heavier = [five.rating(np.array([2.0, use, 0.0]), MODEL) for use in (5.6, 7.0)]
-    assert heavy == heavier
-
-
-def test_the_model_recovers_how_teams_were_made():
+def test_similar_teams_are_as_good_and_built_alike():
     rng = np.random.default_rng(3)
-    teams = pd.DataFrame(rng.normal(size=(200, 3)), columns=list(five.PARTS))
-    teams["net_rating"] = 1 + 2 * teams["talent"] - teams["ball_use"] + 0.5 * teams["rebounding"]
-    model = five.lineup_model(teams)
-    assert model.base == pytest.approx(1) and model.weights == pytest.approx([2, -1, 0.5])
-    twin = five.similar_teams(teams, teams.loc[7, list(five.PARTS)].to_numpy(dtype=float), model)
+    teams = pd.DataFrame(rng.normal(size=(200, 5)), columns=["value", *five.SHAPE])
+    mine = teams.loc[7]
+    twin = five.similar_teams(teams, mine["value"], mine[list(five.SHAPE)].to_dict(), MODEL)
     assert twin.index[0] == 7 and len(twin) == five.SIMILAR
+    assert five.ahead_of(teams, "passing", 99.0) == 100
 
 
 def test_review_values_each_pick_and_names_a_better_one_passed_over():
     players = _players()
     picks = [40, 1, 2, 3, 4]
     offers = [[40, 10, 50], [1, 41, 51], [2, 42, 52], [3, 43, 53], [4, 44, 54]]
-    first, second, *_ = five.review(players, picks, offers, LEAGUE, MODEL)
+    first, second, *_ = five.review(players, picks, offers, MODEL)
     assert first.better == "Player 10" and first.better_by > 0
     assert second.better is None and second.wins > first.wins
 
@@ -126,12 +106,19 @@ def _text(at: AppTest) -> str:
     return " ".join(m.value for m in at.markdown)
 
 
+def test_the_page_waits_for_data_that_has_player_values(monkeypatch):
+    monkeypatch.setattr(arcade_data, "player_impact_available", lambda: True)
+    monkeypatch.setattr(arcade_data, "player_impact_meta", lambda: {"team_scale": 2.0})
+    assert not arcade_data.five_available()
+
+
 @pytest.mark.full_warehouse
-def test_real_teams_reward_talent_and_rebounding_and_punish_ball_use(con):
-    teams = arcade_data.lineup_teams()
-    talent, ball_use, rebounding = five.lineup_model(teams).weights
-    assert talent > 0 and rebounding > 0 and ball_use < 0
-    assert not teams.duplicated(["season", "team_id"]).any()
+def test_famous_players_are_worth_more_than_role_players(con):
+    players = arcade_data.five_players()
+    best = players.nlargest(25, "value")["player"].tolist()
+    assert {"Stephen Curry", "LeBron James", "Michael Jordan", "Nikola Jokić"} <= set(best)
+    assert "DeAndre Jordan" not in best  # rebounds alone don't make a star
+    assert not arcade_data.lineup_teams().duplicated(["season", "team_id"]).any()
 
 
 @pytest.mark.full_warehouse

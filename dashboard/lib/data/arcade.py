@@ -3,7 +3,6 @@ Player draw from, and the team builder's impact tables."""
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 from core.constants import COMPLETE_BOX_SCORE_FIRST_SEASON
@@ -99,18 +98,26 @@ def all_team_net_ratings() -> pd.DataFrame:
 
 
 def five_available() -> bool:
-    """Whether Starting Five can run: player ratings and positions."""
-    return player_impact_available() and objects_exist(
-        "main_marts.mart_player_bio", "main_marts.mart_player_team_season"
+    """Whether Starting Five can run: player values, positions and skills."""
+    return (
+        player_impact_available()
+        and "value_scale" in player_impact_meta()
+        and objects_exist("main_marts.mart_player_bio", "main_marts.mart_player_team_season")
     )
 
 
-# Each player's share of missed shots rebounded, against his season's average
-# and in standard deviations, so eras compare.
-_REBOUNDING = """
-    select i.season, i.player_id, i.impact, i.usage,
+# Each player's value and his SHAPE skills (lib/five.py), the skills against
+# his season's average and in standard deviations, so eras compare.
+_SKILLS = """
+    select i.season, i.player_id, i.value,
            coalesce((s.rebound_pct - avg(s.rebound_pct) over w)
-                    / nullif(stddev_samp(s.rebound_pct) over w, 0), 0) as rebounding
+                    / nullif(stddev_samp(s.rebound_pct) over w, 0), 0) as rebounding,
+           coalesce((s.block_pct - avg(s.block_pct) over w)
+                    / nullif(stddev_samp(s.block_pct) over w, 0), 0) as rim_protection,
+           coalesce((s.assist_pct - avg(s.assist_pct) over w)
+                    / nullif(stddev_samp(s.assist_pct) over w, 0), 0) as passing,
+           coalesce((s.three_point_attempt_rate - avg(s.three_point_attempt_rate) over w)
+                    / nullif(stddev_samp(s.three_point_attempt_rate) over w, 0), 0) as threes
     from main.player_impact i
     join main_marts.mart_player_season s using (season, player_id)
     window w as (partition by i.season)
@@ -121,13 +128,13 @@ def five_players() -> pd.DataFrame:
     """The impact pool with each player's listed position ("G", "F-C", ...)."""
     return q(
         f"""
-        with rated as ({_REBOUNDING})
+        with rated as ({_SKILLS})
         select i.season, i.player_id, i.player, i.team, i.gp, i.ppg, i.rpg, i.apg,
-               i.impact, i.usage, r.rebounding, b.position
+               r.value, r.rebounding, r.rim_protection, r.passing, r.threes, b.position
         from main.player_impact i
         join rated r using (season, player_id)
         join main_marts.mart_player_bio b using (player_id)
-        order by i.impact desc, i.player_id, i.season
+        order by r.value desc, i.player_id, i.season
         """
     )
 
@@ -150,13 +157,13 @@ def finished_teams() -> pd.DataFrame:
 
 def lineup_teams() -> pd.DataFrame:
     """Every finished team-season since 1996-97 (when official net ratings
-    start) as its nine most-used players, weighted by minutes: talent, ball_use
-    and rebounding, each summed over the five on the floor."""
+    start) as its nine most-used players: their value and SHAPE skills,
+    weighted by minutes and summed over the five on the floor."""
     return q(
         f"""
-        with rated as ({_REBOUNDING}),
+        with rated as ({_SKILLS}),
         rotation as (
-            select t.season, t.team_id, r.impact, r.usage, r.rebounding,
+            select t.season, t.team_id, r.* exclude (season, player_id),
                    t.games_played * t.minutes_per_game as minutes
             from main_marts.mart_player_team_season t
             join rated r using (season, player_id)
@@ -167,9 +174,11 @@ def lineup_teams() -> pd.DataFrame:
         )
         select n.season, n.team_id, n.team_name, cast(n.wins as integer) as wins,
                cast(n.losses as integer) as losses, n.net_rating,
-               5 * sum(minutes * impact) / sum(minutes) as talent,
-               5 * sum(minutes * usage) / sum(minutes) as ball_use,
-               5 * sum(minutes * rebounding) / sum(minutes) as rebounding
+               5 * sum(minutes * value) / sum(minutes) as value,
+               5 * sum(minutes * rebounding) / sum(minutes) as rebounding,
+               5 * sum(minutes * rim_protection) / sum(minutes) as rim_protection,
+               5 * sum(minutes * passing) / sum(minutes) as passing,
+               5 * sum(minutes * threes) / sum(minutes) as threes
         from rotation join main_marts.mart_team_season n using (season, team_id)
         where n.season >= '1996-97'
           and n.season < (select max(season) from main_marts.mart_player_season)
@@ -177,9 +186,3 @@ def lineup_teams() -> pd.DataFrame:
         order by n.season, n.team_id
         """
     )
-
-
-def league_ratings() -> np.ndarray:
-    """The net ratings of the last finished season's teams."""
-    teams = finished_teams()
-    return teams.loc[teams["season"] == teams["season"].max(), "net_rating"].to_numpy(dtype=float)
