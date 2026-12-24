@@ -2,7 +2,7 @@
 lib/five.py).
 
 Session state: GAME, one dict per game: "picks" and "offers" (row labels, one
-list of three per spot) and "wins" once the fifth pick has played the season.
+list of three per spot) and "typical" and "wins" once the fifth pick has played the season.
 BEST is the most wins this session.
 """
 
@@ -62,7 +62,8 @@ def _take(label: int) -> None:
     if len(game["picks"]) < len(five.SPOTS):
         _deal(game, players)
         return
-    game["wins"] = five.record(players["value"].loc[game["picks"]].tolist(), _model())
+    game["typical"] = five.record(players["value"].loc[game["picks"]].tolist(), _model())
+    game["wins"] = five.with_luck(game["typical"], np.random.default_rng())
     st.session_state[BEST] = max(st.session_state.get(BEST, 0), game["wins"])
 
 
@@ -123,12 +124,21 @@ def _worth(wins: int) -> str:
     )
 
 
+def _luck(wins: int, typical: int) -> str:
+    """Which part of the record was luck."""
+    if wins == typical:
+        return f"A {typical}-win team, with no luck either way."
+    kind = "good" if wins > typical else "bad"
+    return f"A {typical}-win team, with {_wins(abs(wins - typical))} of {kind} luck."
+
+
 def _result(game: dict[str, Any], players: pd.DataFrame) -> None:
     wins = game["wins"]
     team = five.closest_team(arcade_data.finished_teams(), wins)
     st.markdown(
-        '<div class="bip-hero bip-foe"><div><div class="bip-hero-sub">Your team would finish</div>'
+        '<div class="bip-hero bip-foe"><div><div class="bip-hero-sub">Your team finished</div>'
         f'<div class="bip-five-record">{wins}-{sim.SEASON_GAMES - wins}</div>'
+        f'<div class="bip-hero-sub"><b>{_luck(wins, game["typical"])}</b></div>'
         f'<div class="bip-hero-sub">{html.escape(_verdict(wins, team))}</div></div>'
         f"{media.team_logo_html(int(team['team_id']), str(team['team']), size=86)}</div>",
         unsafe_allow_html=True,
@@ -175,7 +185,8 @@ def _result(game: dict[str, Any], players: pd.DataFrame) -> None:
             "shows up. Before 1996-97 only the box score exists.\n\n"
             "**The record.** The five values are added up by minutes, with an average bench, and "
             "turned into the wins such a team would typically get in an 82-game season, "
-            "going by how real teams' ratings turned into wins. There is no luck in it: the same five always get the same record.\n\n"
+            "going by how real teams' ratings turned into wins. A season then swings by up to 3 wins of luck, "
+            "and the top of the page says how many.\n\n"
             "**Why style doesn't change it.** We rated players on their past seasons and predicted "
             "how good 776 real teams would be. Rebounding, rim protection, passing, shooting, "
             "height and several stars sharing the ball barely changed the predictions once the "

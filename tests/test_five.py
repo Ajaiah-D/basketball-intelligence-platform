@@ -49,6 +49,15 @@ def test_an_average_five_wins_half_and_better_players_win_more():
     assert five.record([6.5] * 5, MODEL) > five.RECORD_WINS  # the best ever can be beaten
 
 
+def test_luck_is_small_and_stays_inside_a_season():
+    rng = np.random.default_rng(0)
+    seen = {five.with_luck(50, rng) for _ in range(300)}
+    assert seen == set(range(50 - five.LUCK, 50 + five.LUCK + 1))
+    assert max(five.with_luck(82, rng) for _ in range(50)) == 82
+    assert page._luck(63, 65) == "A 65-win team, with 2 wins of bad luck."
+    assert page._luck(66, 65) == "A 65-win team, with 1 win of good luck."
+
+
 def test_similar_teams_are_as_good_and_built_alike():
     rng = np.random.default_rng(3)
     teams = pd.DataFrame(rng.normal(size=(200, 5)), columns=["value", *five.SHAPE])
@@ -132,7 +141,9 @@ def test_five_taps_make_a_team_and_only_then_a_record(con):
         assert not at.exception, at.exception
         assert len(at.session_state[page.GAME]["picks"]) == spot + 1
     wins = at.session_state[page.GAME]["wins"]
+    typical = at.session_state[page.GAME]["typical"]
     assert f"{wins}-{sim.SEASON_GAMES - wins}" in _text(at)
+    assert f"A {typical}-win team" in _text(at) and abs(wins - typical) <= five.LUCK
     assert _text(at).count("average team") == 5
     at.button(key="five_again").click().run()
     assert at.session_state[page.GAME]["picks"] == []

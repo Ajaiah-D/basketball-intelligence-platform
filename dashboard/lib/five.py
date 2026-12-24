@@ -36,6 +36,7 @@ WIN_CURVE = 0.132
 # The best real teams reach about +13. Past +10 the rating bends towards +20,
 # so a five of all-time seasons can beat 73-9, but only just.
 KNEE, CEILING = 10.0, 20.0
+LUCK = 3  # the most wins a season can swing; the page always shows both numbers
 GOAL_WINS = 60
 RECORD_WINS = 73  # the 2015-16 Warriors, 73-9
 
@@ -108,9 +109,14 @@ def expected_wins(net: float) -> float:
 
 
 def record(values: list[float], model: Model) -> int:
-    """The wins this five would typically get in 82 games: no luck involved,
-    so the same team always gets the same record."""
+    """The wins this five would typically get in 82 games, before any luck."""
     return round(expected_wins(rating(values, model)))
+
+
+def with_luck(typical: int, rng: np.random.Generator) -> int:
+    """One season's wins: the typical ones, give or take LUCK."""
+    swing = int(rng.integers(-LUCK, LUCK + 1))
+    return min(max(typical + swing, 0), sim.SEASON_GAMES)
 
 
 def similar_teams(
