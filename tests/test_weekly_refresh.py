@@ -539,6 +539,8 @@ def real_repo(env, tmp_path):
     env["logs"].mkdir()
     wr.LOG_PATH.write_text("")
     (tmp_path / "notes.txt").write_text("draft\n")
+    # As in the project: the history keeps its line endings on Windows.
+    (tmp_path / ".gitattributes").write_text("data/predictions/history.csv text eol=lf\n")
     git("add", "-A")
     git("commit", "-q", "-m", "start")
     # Someone's half-done edit, staged in the same checkout.
@@ -568,6 +570,72 @@ def test_the_commit_takes_only_the_refresh_s_own_files(env, tmp_path, real_repo)
         "logs/refresh_runs.jsonl",
     ]
     assert real_repo("diff", "--cached", "--name-only").split() == ["notes.txt"]
+
+
+@pytest.fixture
+def behind_github(env, tmp_path, tmp_path_factory, real_repo):
+    """real_repo with a remote that has moved on: returns (git runner, push
+    a file from another copy)."""
+    base = tmp_path_factory.mktemp("github")
+    remote, other = base / "remote.git", base / "other"
+    real_repo("reset", "-q", "--hard")  # no half-done edit
+    real_repo("init", "-q", "--bare", str(remote))
+    real_repo("remote", "add", "origin", str(remote))
+    real_repo("push", "-q", "-u", "origin", "HEAD")
+    real_repo("clone", "-q", str(remote), str(other))
+
+    def push_elsewhere(name: str, text: str) -> None:
+        (other / name).parent.mkdir(parents=True, exist_ok=True)
+        (other / name).write_text(text)
+        who = ["-c", "user.name=Other", "-c", "user.email=other@example.invalid"]
+        for args in (["add", "-A"], [*who, "commit", "-q", "-m", "elsewhere"], ["push", "-q"]):
+            subprocess.run(["git", *args], cwd=other, capture_output=True, check=True)
+
+    return real_repo, push_elsewhere
+
+
+def _a_run_s_files(env, tmp_path) -> None:
+    (tmp_path / "data" / "last_updated.json").write_text('{"updated_at": "now"}\n')
+    wr.LOG_PATH.write_text('{"run_at": "2026-10-27T10:00:00+00:00"}\n')
+    env["history"].write_bytes(HISTORY + APPENDED)
+
+
+def test_a_push_from_another_copy_does_not_block_the_refresh(env, tmp_path, behind_github):
+    git, push_elsewhere = behind_github
+    push_elsewhere("app.py", "new page\n")
+    _a_run_s_files(env, tmp_path)
+    entry = wr.commit_and_push(RUN, with_history=True)
+    assert entry["ok"] is True, entry
+    assert git("rev-parse", "HEAD") == git("rev-parse", "@{upstream}")
+    assert git("log", "--format=%s", "-2").splitlines()[1] == "elsewhere"
+    assert (tmp_path / "app.py").exists()
+    assert env["history"].read_bytes() == HISTORY + APPENDED
+
+
+def test_a_conflict_puts_everything_back(env, tmp_path, behind_github):
+    git, push_elsewhere = behind_github
+    push_elsewhere("data/last_updated.json", '{"updated_at": "elsewhere"}\n')
+    _a_run_s_files(env, tmp_path)
+    entry = wr.commit_and_push(RUN, with_history=True)
+    assert entry["ok"] is False
+    assert "git pull --rebase failed" in entry["error"]
+    # This run's commit is still here, whole, with no replay left half done.
+    assert git("status", "--porcelain").strip() == ""
+    assert git("log", "-1", "--format=%s").startswith("Weekly refresh: ok")
+    assert "now" in (tmp_path / "data" / "last_updated.json").read_text()
+    assert not (tmp_path / ".git" / "rebase-merge").exists()
+
+
+def test_someone_s_unsaved_edit_is_left_alone(env, tmp_path, behind_github):
+    git, push_elsewhere = behind_github
+    push_elsewhere("app.py", "new page\n")
+    (tmp_path / "notes.txt").write_text("half-done edit\n")
+    git("add", "notes.txt")
+    _a_run_s_files(env, tmp_path)
+    entry = wr.commit_and_push(RUN, with_history=True)
+    assert entry["ok"] is False
+    assert git("diff", "--cached", "--name-only").split() == ["notes.txt"]
+    assert (tmp_path / "notes.txt").read_text() == "half-done edit\n"
 
 
 def test_nothing_of_its_own_to_commit_commits_nothing(real_repo):

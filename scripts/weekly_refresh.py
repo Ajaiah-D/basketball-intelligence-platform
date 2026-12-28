@@ -672,6 +672,37 @@ def commit_status(run_ok: bool, payroll_ok: bool | None, player_impact_ok: bool 
     return f"ok ({' and '.join(failed)} {noun} failed)"
 
 
+def push_commits() -> str | None:
+    """Push; None, or what went wrong. When GitHub has commits this checkout
+    lacks (a push from another copy of the project), replay the refresh's own
+    commits on top of them and push again. Without this one such push blocks
+    every later refresh.
+
+    The replay never touches anyone's work: git refuses it while a tracked
+    file has uncommitted edits, and a conflict puts everything back.
+    """
+    push = git("push")
+    if push.returncode == 0:
+        return None
+    error = f"git push failed: {push.stdout}{push.stderr}"
+    if "rejected" not in error:
+        return error
+    log.info("GitHub has newer commits; adding this run's on top of them")
+    pulled = False
+    try:
+        pull = git("pull", "--rebase", "--no-autostash")
+        pulled = pull.returncode == 0
+    finally:
+        if not pulled:
+            git("rebase", "--abort")  # does nothing when no replay had started
+    if not pulled:
+        return f"{error}\ngit pull --rebase failed: {pull.stdout}{pull.stderr}"
+    push = git("push")
+    if push.returncode == 0:
+        return None
+    return f"git push failed after git pull --rebase: {push.stdout}{push.stderr}"
+
+
 def commit_and_push(run: dict, *, with_history: bool = False) -> dict:
     """Commit this run's log line, data/last_updated.json and (with_history:
     the warehouse asset was uploaded) the predictions history, and push.
@@ -708,9 +739,7 @@ def commit_and_push(run: dict, *, with_history: bool = False) -> dict:
             if commit.returncode != 0:
                 error = f"git commit failed: {commit.stdout}{commit.stderr}"
             else:
-                push = git("push")
-                if push.returncode != 0:
-                    error = f"git push failed: {push.stdout}{push.stderr}"
+                error = push_commits()
     except (OSError, subprocess.SubprocessError) as exc:
         error = f"git did not run: {exc}"
     entry: dict[str, Any] = {
