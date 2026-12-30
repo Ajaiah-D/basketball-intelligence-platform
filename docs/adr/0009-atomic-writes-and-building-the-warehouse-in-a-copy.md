@@ -55,7 +55,10 @@ publishes everything or changes nothing.
    the run succeeded: once the asset is up, its predictions are public and
    stay, even if the `version.txt` upload then fails. Any other ending puts
    the CSV back. A run killed outright never reaches that cleanup, so every
-   run starts by restoring from a snapshot it finds left over.
+   run starts by restoring from a snapshot it finds left over. The predict
+   step itself may fail without stopping the run (since December 2026): its
+   rows are taken back from the CSV and the copy first, and the run then
+   publishes without new picks.
 6. **Guard rails.** A lock (`logs/refresh.lock`) stops overlapping runs,
    each step has a timeout and is killed with its whole process tree,
    every step's output goes to `logs/runs/<run time>/`, and

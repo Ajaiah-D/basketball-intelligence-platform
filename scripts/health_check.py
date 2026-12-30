@@ -39,6 +39,9 @@ LOG_PATH = paths.logs_dir() / "refresh_runs.jsonl"
 # The refresh's non-fatal steps: when one fails the run still publishes,
 # with last week's tables for it.
 CARRIED_OVER_STEPS = {"payroll", "load_payroll", "player_impact"}
+# predict is the third non-fatal step. It has no table to carry over: the
+# earlier picks stay and the new games go without one.
+PREDICT_STEP = "predict"
 
 CHECKS_PASSED: list[str] = []
 CHECKS_FAILED: list[str] = []
@@ -245,11 +248,11 @@ def check_last_run() -> None:
     else:
         ok(f"last run {last['run_at']} ({age_days}d ago) succeeded, {len(last['steps'])} steps")
     # A run can be "ok" overall and still have a failed step in it: the
-    # payroll scrape and the player_impact refit are non-fatal by design
-    # (see weekly_refresh.build), so their failures no longer show up in
+    # payroll scrape, the player_impact refit and predict are non-fatal by
+    # design (see weekly_refresh.build), so their failures don't show up in
     # last["ok"]. Report them anyway - non-fatal is not the same as
     # invisible - without failing the check, which would defeat the point
-    # of making them non-fatal. Both keep last week's tables on failure.
+    # of making them non-fatal. The first two keep last week's tables.
     # The one other step an ok run can have failed is drop_snapshot, after
     # the publish; its error says what was done about it.
     if last.get("ok"):
@@ -260,6 +263,13 @@ def check_last_run() -> None:
                 print(
                     f"  NOTE step '{step['step']}' failed but did not block the "
                     f"run; the warehouse is carrying last week's data for it"
+                )
+            elif step["step"] == PREDICT_STEP:
+                error = step.get("error", "").strip().splitlines()
+                print(
+                    "  NOTE step 'predict' failed but did not block the run; no new "
+                    "predictions were published and the earlier ones stay: "
+                    f"{error[-1] if error else 'no error recorded'}"
                 )
             else:
                 print(

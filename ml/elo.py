@@ -66,8 +66,8 @@ def compute_elo(
     `games` needs game_id, season, game_date, home_team_id, away_team_id and
     home_won. An optional is_neutral_site column (treated as all-False when
     the column is absent) suppresses the home-court term for that game -
-    fct_team_game assigns a neutral game's "home" side by an arbitrary
-    tiebreak (lower team_id), not a real home court, so applying +100 there
+    fct_team_game gives a neutral game the schedule's nominal "home" side,
+    not a real home court, so applying +100 there
     would fabricate an advantage neither team has (confirmed real case:
     10 NBA Cup / international games in the current warehouse).
 

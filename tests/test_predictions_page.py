@@ -364,7 +364,9 @@ def test_the_details_expander_holds_the_explainer_without_a_chart_below_fifty(
     at = _run(monkeypatch)
     assert [e.label for e in at.expander] == [DETAILS]
     details = at.expander[0]
-    assert "Elo rating" in " ".join(md.value for md in details.markdown)
+    text = " ".join(md.value for md in details.markdown)
+    assert "who is likely to play" in text
+    assert "does not read injury reports" in text
     assert len(details.get("plotly_chart")) == 0
 
 

@@ -66,16 +66,16 @@ ELO_SEASON_CARRY = 0.75
 # Two spreads, on purpose: they answer different questions and are measured
 # differently, so they are not merged.
 #
-# PREDICTION_MARGIN_SD turns the prediction model's forecast margin into a
-# published win probability. Its spread has to cover the model's own error
-# about how good the teams are as well as the game's noise, and the right
-# value is the one that calibrates the probabilities on games the model has
-# not seen. Measured 2026-10-22 on the walk-forward backtest from 2005-06
+# PREDICTION_MARGIN_SD turned ridge-v1's and ridge-v2's forecast margins into
+# published win probabilities, and still does for ridge-v2 as the benchmark.
+# lineup-v3 fits its own spread (ml/lineup_model.py). A forecast's spread has
+# to cover the model's own error about how good the teams are as well as the
+# game's noise, and the right value is the one that calibrates the
+# probabilities on games the model has not seen. Measured 2026-10-22 on the walk-forward backtest from 2005-06
 # (25,268 games, Ridge on the served Elo columns): residual SD 12.84,
 # log-loss-optimal 12.03, Brier-optimal 12.11. 13.5 costs 0.0008 log loss
 # against that optimum (0.6168 vs 0.6160); accuracy and margin error do not
-# depend on it. Changing it changes every published probability, so that is
-# its own decision, with a new model_version, not a side effect of a refactor.
+# depend on it. Kept as it was served, so the benchmark stays the real one.
 PREDICTION_MARGIN_SD = 13.5
 
 # A win probability at or above this is a home pick. A coin flip (exactly

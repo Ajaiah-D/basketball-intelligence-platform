@@ -29,6 +29,7 @@ DETAILS = "How the model works and how well-calibrated it is"
 MODEL_NOTES = {
     "ridge-v1": "Elo ratings only",
     "ridge-v2": "Elo, back-to-backs and recent form",
+    "lineup-v3": "team ratings and expected lineups",
 }
 
 
@@ -157,16 +158,23 @@ def _track_record(upcoming: pd.DataFrame) -> bool:
 def _details(settled: bool) -> None:
     with st.expander(DETAILS):
         st.markdown(
-            "Every team carries an Elo rating, a running score that rises with wins "
-            "and falls with losses, adjusted for how strong the opponent was. A "
-            "ridge regression turns the gap between the two teams' ratings, plus "
-            "home court, into an expected "
-            f"point margin{T.tip(glossary.TERMS['Predicted margin'])}, and a second "
-            "step converts that margin into a "
-            f"win probability{T.tip(glossary.TERMS['Win probability'])}. Since "
-            "December 2026 the margin also weighs each team's form (its average "
-            "margin this season and over its last 10 games, as of the latest "
-            "results) and whether it is on the second night of a back-to-back.",
+            "Every team has a rating in points, moved after each game by how much "
+            "it won or lost by and against whom. The model then estimates who is "
+            "likely to play and for how long, and adds up what those players have "
+            "been worth. Both, with home court and rest, give an expected "
+            f"point margin{T.tip(glossary.TERMS['Predicted margin'])}, which becomes a "
+            f"win probability{T.tip(glossary.TERMS['Win probability'])}."
+            "\n\n"
+            "It does not read injury reports. Who is likely to play comes from "
+            "recent box scores, so a player ruled out today still counts until he "
+            "misses a game, and a traded player counts for his old team until he "
+            "plays for the new one."
+            "\n\n"
+            "On 4,171 past games (October 2023 to December 2026) it had not been "
+            "tuned on, it picked the winner 67.6% of the time and missed the margin "
+            "by 11.0 points on average. The previous version managed 66.0% and 11.2 "
+            "on the same games. That test used every result up to the day before; "
+            "picks made days ahead have less to go on.",
             unsafe_allow_html=True,
         )
         # calibration_bins is empty below its 50-game minimum: a chart of a

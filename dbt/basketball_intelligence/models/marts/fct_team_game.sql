@@ -3,8 +3,10 @@
 -- A handful of neutral-site games (NBA Cup, international) list BOTH teams
 -- with '@' in the matchup string, so picking the home team by 'vs.' alone
 -- drops them entirely. Rank instead: the true home side ranks first when
--- one exists, and neutral games still produce exactly one deterministic
--- row, flagged as neutral.
+-- one exists. A neutral game takes the schedule's home side, the side its
+-- prediction was made for, so the two can be compared; without a schedule
+-- row it falls back to the lower team_id. Either way it is exactly one row,
+-- flagged as neutral.
 --
 -- is_neutral_site is true only when the source marks both sides away -
 -- it misses games that were genuinely neutral-site but got a nominal
@@ -15,15 +17,19 @@
 
 with ranked as (
     select
-        *,
+        g.*,
         row_number() over (
-            partition by game_id
-            order by (matchup like '%vs.%') desc, team_id
+            partition by g.game_id
+            order by
+                (g.matchup like '%vs.%') desc,
+                coalesce(g.team_id = s.home_team_id, false) desc,
+                g.team_id
         ) as side,
-        count(*) filter (where matchup like '%vs.%') over (
-            partition by game_id
+        count(*) filter (where g.matchup like '%vs.%') over (
+            partition by g.game_id
         ) = 0 as is_neutral_site
-    from {{ ref('int_team_game_opponent') }}
+    from {{ ref('int_team_game_opponent') }} g
+    left join {{ ref('stg_schedule') }} s on s.game_id = g.game_id
 )
 
 select

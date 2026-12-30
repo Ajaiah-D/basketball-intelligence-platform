@@ -30,11 +30,13 @@ import pandas as pd
 from core import paths
 from core.io import atomic_write_bytes
 
-# ridge-v1 (to 2026-12-01) was fit and served on Elo alone; ridge-v2 adds
-# back-to-backs and season and last-10 form (SERVED_COLUMNS). The history
+# ridge-v1 (to 2026-12-01) was fit and served on Elo alone; ridge-v2 added
+# back-to-backs and season and last-10 form (ml/ridge_v2.py, kept as the
+# benchmark); lineup-v3 weighs who is likely to play and how much each of
+# them is worth on top of a team rating (ml/lineup_model.py). The history
 # keeps every version's rows; the track record grades each game on its
 # first prediction, whichever version made it, and shows the versions apart.
-MODEL_VERSION = "ridge-v2"
+MODEL_VERSION = "lineup-v3"
 
 # The table's columns, in order, with their DuckDB types. The CSV has
 # exactly these columns in this order, and the loader reads it with exactly
@@ -77,92 +79,44 @@ TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 
 log = logging.getLogger(__name__)
 
-# The columns the production model is fit on and served with. A scheduled
-# game has no mart_game_features row, so its features are worked out
-# forward: Elo from ml.elo.current_ratings, rest and form from
-# ml.features.forward_features, which reproduces the mart's definitions
-# exactly (tests/test_forward_features.py). Form is the latest known as of
-# the run, so for a game several days out it is the team's form now, not
-# what it will be by tip-off; rest counts the slate's own earlier games, so
-# the second night of a back-to-back is one even before the first is played.
-#
-# Chosen by walk-forward (ml.train.walk_forward, Ridge(), from 2005-06,
-# 25,571 games through 2026-11-30), measured 2026-12-01:
-#
-#   columns (home and away of each)                     acc     Brier    MAE
-#   Elo only (ridge-v1)                                 0.6557  0.21427  10.092
-#   Elo + days_rest + back_to_back                      0.6585  0.21338  10.051
-#   Elo + back_to_back                                  0.6588  0.21335  10.049
-#   Elo + days_rest + b2b + season + last10 margin      0.6625  0.21213  10.002
-#   Elo + b2b + season + last10 margin (SERVED)         0.6620  0.21210  10.001
-#   Elo + b2b + season + last10 margin + win pct        0.6647  0.21191   9.995
-#   all 17 (every feature but is_neutral_site)          0.6644  0.21195   9.996
-#
-# Adding last5 margin or games played to the days_rest + b2b + season +
-# last10 set left Brier at 0.2121 (4 places).
-#
-# days_rest, last5 margin and games played add nothing over back_to_back,
-# season margin and last-10 margin, so they are left out. Season win pct is
-# the one column that helps on the whole backtest (Brier -0.0002), and it is
-# left out on purpose: before a team's first game it is null, the matrix
-# fills nulls with 0, and a 0 win pct means "winless", not "unknown" (a null
-# margin filled with 0 is neutral). It fits to about -6 points per unit for
-# the home side, so a team's first game against one that has played is
-# skewed by about 3 points: on those 80 games the backtest's Brier goes from
-# 0.229 to 0.247, and on the 2026-27 games so far from 0.2145 to 0.2179.
-# Adding it needs its own null handling (0.5 instead of 0 scored 0.21188),
-# in training and serving alike.
-#
-# is_neutral_site is deliberately NOT here, even though upcoming_slate()
-# selects it. Do not re-add it without reading this: the flag means two
-# different things in the two places it comes from. fct_team_game's
-# is_neutral_site is a heuristic - true only when the source marks BOTH
-# teams away in the matchup string - which fires on 10 of 52,848
-# historical games and is known to miss the 2020 Orlando bubble and most
-# international games. stg_schedule's is_neutral_site is the schedule
-# feed's own explicit isNeutral field, a different signal, true for 3 of
-# the 1,206 games in the 2026-27 schedule. Training a coefficient on the
-# first definition (10 positive examples - essentially noise; it fits to
-# roughly -3 points) and applying it to the second is incoherent, and
-# would hand a fabricated three-point adjustment to whichever future
-# games the feed happens to flag. Reconciling the two definitions across
-# the two dbt models is real work and has not been done; until it is, the
-# model neither fits nor serves this column. Backtest confirms dropping
-# it costs nothing (Brier identical to four decimal places).
-SERVED_COLUMNS = [
-    "home_elo_pre",
-    "away_elo_pre",
-    "elo_diff",
-    "home_back_to_back",
-    "away_back_to_back",
-    "home_season_margin",
-    "away_season_margin",
-    "home_last10_margin",
-    "away_last10_margin",
-]
 
+def upcoming_slate(con, through: date, as_of: date | None = None) -> pd.DataFrame:
+    """Scheduled, not-yet-played REGULAR SEASON games from `as_of` (default:
+    no lower limit) up to and including `through`. game_status = 1 alone
+    would also include preseason - Task 8 found the schedule feed needs
+    is_regular_season to separate them (gameStatus doesn't carry a game-type
+    distinction).
 
-def upcoming_slate(con, through: date) -> pd.DataFrame:
-    """Scheduled, not-yet-played REGULAR SEASON games up to and including
-    `through`. game_status = 1 alone would also include preseason -
-    Task 8 found the schedule feed needs is_regular_season to separate
-    them (gameStatus doesn't carry a game-type distinction).
+    Left out:
+    - A game whose teams are not decided yet: the NBA Cup's knockout games
+      are in the feed as team 0 vs team 0 until the group stage ends. A pick
+      between two unknown teams says nothing, and it would be the first
+      prediction the track record grades. The game is predicted once both
+      teams are known.
+    - A game dated before `as_of`. It was postponed, and is predicted when
+      it has its new date, or it has been played and the feed is behind; a
+      pick made now would be graded as if it had been made before tip-off.
+    - A game that already has a result, whatever the schedule still says.
+      A 0-0 final is not one: the game was called off and may be replayed.
 
-    A game whose teams are not decided yet is left out: the NBA Cup's
-    knockout games are in the feed as team 0 vs team 0 until the group
-    stage ends. A pick for "home team by Elo's home edge" between two
-    unknown teams says nothing, and it would be the first prediction the
-    track record grades. The game is predicted once both teams are known."""
+    A game listed twice (an old and a new date) counts once, on the later."""
     return con.execute(
         """
         select season, game_id, game_date, home_team_id, away_team_id,
                is_neutral_site
-        from main_staging.stg_schedule
-        where game_status = 1 and is_regular_season and game_date <= ?
+        from main_staging.stg_schedule s
+        where game_status = 1 and is_regular_season
           and home_team_id <> 0 and away_team_id <> 0
+          and not exists (
+              select 1 from main_marts.fct_team_game f
+              where f.game_id = s.game_id
+                and not (f.home_points = 0 and f.away_points = 0)
+          )
+        qualify row_number() over (partition by game_id order by game_date desc) = 1
+            and game_date <= ? and game_date >= coalesce(?, game_date)
         order by game_date, game_id
         """,
-        [through],
+        [through, as_of],
     ).df()
 
 
@@ -318,79 +272,20 @@ def load_history(con, path: Path) -> int:
 # -- the run --------------------------------------------------------------------
 
 
-def slate_features(con, slate: pd.DataFrame) -> pd.DataFrame:
-    """`slate` (upcoming_slate's rows, one season) with every column the
-    model could be served: Elo, and ml.features' REST_COLUMNS and
-    FORM_COLUMNS worked out forward from the played games so far."""
-    from ml.elo import BASE_RATING, current_ratings
-    from ml.features import forward_features, load_played_games, load_played_results
+def fit_and_predict(con, through: date | None = None, as_of: date | None = None) -> pd.DataFrame:
+    """Fit on every result in the warehouse and predict the slate from
+    `as_of` (default: today) through `through` (default: THROUGH_DAYS_AHEAD
+    from `as_of`). Returns stamped rows in table column order; empty when
+    nothing is scheduled. Raises ValueError when the warehouse can't support
+    the model (ml.lineup_model.check_history), rather than publish a guess."""
+    from ml.lineup_model import predict_slate
 
-    # Seasons don't overlap and there is a months-long gap between them, so
-    # the 7-day slate window always falls inside exactly one season in
-    # practice - this is not expected to ever fire, but if the schedule ever
-    # did span two seasons in one window, taking the first would silently
-    # rate the second season's games against the wrong target season's
-    # regression.
-    target_seasons = slate["season"].unique()
-    if len(target_seasons) != 1:
-        raise ValueError(f"expected one season in the slate window, got {target_seasons!r}")
-    target_season = target_seasons[0]
-
-    # Elo is carried forward by ml.elo.current_ratings(): each team's actual
-    # current rating (post-last-game, and correctly regressed toward the
-    # mean if the target season hasn't started yet - e.g. opening night,
-    # when compute_elo's own season-transition regression never fires
-    # because it only runs while processing a row FROM the new season).
-    latest_elo = current_ratings(load_played_games(con), target_season)
-    rows = slate.copy()
-    rows["game_id"] = rows["game_id"].astype(str)
-    rows["home_elo_pre"] = rows["home_team_id"].map(latest_elo).fillna(BASE_RATING)
-    rows["away_elo_pre"] = rows["away_team_id"].map(latest_elo).fillna(BASE_RATING)
-    rows["elo_diff"] = rows["home_elo_pre"] - rows["away_elo_pre"]
-
-    # Rest and form are per season, so only this season's games matter.
-    played = load_played_results(con)
-    played = played[played["season"] == target_season]
-    return rows.merge(forward_features(played, rows), on="game_id", how="left")
-
-
-def fit_and_predict(con, through: date | None = None) -> pd.DataFrame:
-    """Fit on every played game and predict the slate through `through`
-    (default: THROUGH_DAYS_AHEAD from today). Returns stamped rows in table
-    column order; empty when nothing is scheduled."""
-    from ml.features import build_feature_frame
-    from ml.train import margin_to_win_probability
-
-    if through is None:
-        through = date.today() + timedelta(days=THROUGH_DAYS_AHEAD)
-    slate = upcoming_slate(con, through)
+    as_of = as_of or date.today()
+    through = through or as_of + timedelta(days=THROUGH_DAYS_AHEAD)
+    slate = upcoming_slate(con, through, as_of)
     if slate.empty:
         return pd.DataFrame(columns=list(PREDICTION_COLUMNS))
-
-    # Fit on every played game in the warehouse. This is a production fit,
-    # not a backtest - ml/train.py's walk_forward is what proves the
-    # methodology out of sample; this just needs the best model trainable on
-    # everything known as of right now.
-    #
-    # The fit uses SERVED_COLUMNS, exactly the columns the slate is served
-    # with. An earlier version fit on all 18 columns and hard-zeroed the 14
-    # it could not compute at serve time. That is not merely information
-    # loss: the fitted coefficients assume all 18 carry real signal, so
-    # zeroing most of them feeds the model a systematically miscalibrated
-    # input (walk-forward from 2005-06: Brier 0.2166 against 0.2142 for
-    # fitting and serving the same Elo columns). Nulls are filled with 0 in
-    # both, as ml.train.walk_forward does, so the backtest measures this.
-    history = build_feature_frame(con)
-    X_train = history[SERVED_COLUMNS].astype(float).fillna(0.0)
-    from sklearn.linear_model import Ridge
-
-    model = Ridge().fit(X_train, history["margin"].astype(float))
-
-    rows = slate_features(con, slate)
-    X_slate = rows[SERVED_COLUMNS].astype(float).fillna(0.0)
-    rows["predicted_margin"] = model.predict(X_slate)
-    rows["win_probability"] = margin_to_win_probability(rows["predicted_margin"])
-    return stamp_predictions(rows)
+    return stamp_predictions(predict_slate(con, slate, as_of))
 
 
 def is_dry_run() -> bool:

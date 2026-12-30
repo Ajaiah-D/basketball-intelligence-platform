@@ -239,6 +239,18 @@ def test_a_failed_non_fatal_step_is_noted_as_carried_over(tmp_path, monkeypatch,
     )
 
 
+def test_a_failed_predict_step_is_noted_with_its_reason(tmp_path, monkeypatch, capsys):
+    error = "Traceback (most recent call last):\nValueError: no games for: 2001-02"
+    steps = [
+        {"step": "predict", "ok": False, "error": error},
+        {"step": "undo_predictions", "ok": True},
+    ]
+    printed = _check_last_run(tmp_path, monkeypatch, capsys, {**RUN, "steps": steps})
+    assert "NOTE step 'predict' failed but did not block the run; no new predictions" in printed
+    assert "the earlier ones stay: ValueError: no games for: 2001-02" in printed
+    assert health_check.CHECKS_FAILED == []
+
+
 def test_a_failed_drop_snapshot_is_noted_with_its_own_error(tmp_path, monkeypatch, capsys):
     error = "could not delete history.csv.pre-run: locked; overwrote it with the published history"
     steps = [{"step": "drop_snapshot", "ok": False, "error": error}]

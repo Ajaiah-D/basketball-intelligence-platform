@@ -70,7 +70,7 @@ dbt (dbt-duckdb)
                         predictions
         |
         v
-ml/                                Elo + ridge model; appends predictions to
+ml/                                game prediction model; appends predictions to
                                    data/predictions/history.csv (committed);
                                    scores every player-season for the Arcade
         |  every required step passed: the copy is swapped onto
@@ -162,7 +162,7 @@ scripts/weekly_refresh.py          # the whole pipeline in a copy, then swap and
 scripts/backfill_team_payroll.py   # one-time salary history backfill
 scripts/health_check.py            # is the data fresh and the API still reachable
 dbt/basketball_intelligence/       # dbt project (seeds / staging / intermediate / marts)
-ml/                                # Elo ratings, ridge model, backtest, predictions,
+ml/                                # game predictions (lineup_model.py), backtest, scoring,
                                    # player impact model (player_impact.py)
 dashboard/app.py                   # Streamlit app entry point
 dashboard/lib/data/                # read-only queries, one module per domain
@@ -288,16 +288,21 @@ all drawn from one glossary (`dashboard/lib/glossary.py`).
   settle: accuracy, Brier score and margin error, a calibration chart (how
   often a 70% favorite actually won) in a collapsed section, and the 10 most
   recent results with ✓/✗, all read from the `mart_settled_predictions`
-  mart. Later games are on the Games page. The model (`ridge-v2`, from
-  December 2026) weighs Elo ratings, each team's average margin this season
-  and over its last 10 games, and whether it is on the second night of a
-  back-to-back. For a scheduled game these are worked out forward
-  (`ml/features.py`, held to the feature mart's exact values by a parity
-  test): form as of the latest results, and back-to-backs from the schedule,
-  so a team playing tomorrow and the day after is on one in the second game.
-  Each game is graded on its first prediction, and once two model versions
-  have graded games the track record shows each one's numbers too
-  (`ridge-v1`, to December 2026, used Elo alone)
+  mart. Later games are on the Games page. The model (`lineup-v3`,
+  `ml/lineup_model.py`) rates every team in points, estimates from recent box
+  scores who is likely to play and for how long, adds up what those players
+  have been worth, and weighs both with home court and rest. It does not read
+  injury reports, so a player ruled out today still counts until he misses a
+  game. On 4,171 games it had not been tuned on (2023-24 to 2026-12-28) it
+  picked 67.6% of winners with a Brier score of 0.206, against 66.0% and 0.213
+  for the version before it on the same games. That test used results
+  through the day before each game; the live record grades first picks, made
+  up to 7 days ahead, which have less to go on
+  ([ADR 0012](docs/adr/0012-lineup-based-prediction-model.md); compare them
+  with `python -m ml.backtest`). Each game is graded on its first prediction,
+  and the track record shows each model version's numbers apart (`ridge-v2`,
+  December 2026, used Elo, form and back-to-backs; `ridge-v1`, before it, Elo
+  alone)
 - **Arcade**: games on top of the full history. *Starting Five* offers
   three players for each spot, then says how many games the finished team would
   typically win, from what each player was worth on the court, and which real
@@ -418,9 +423,10 @@ November 2026; the script and task keep their "weekly" names).
   every required step passes is the copy swapped onto the real file and
   uploaded. A failed run deletes the copy, so the site keeps last week's
   data instead of half of this week's.
-- **Two steps are optional.** The salary scrape and the Arcade's player
-  ratings can fail without stopping the run; the warehouse keeps last
-  week's tables for them.
+- **Three steps are optional.** The salary scrape, the Arcade's player
+  ratings and the game predictions can fail without stopping the run. The
+  warehouse keeps last week's salary and rating tables, and the picks
+  already published stay, with none added for new games.
 - **Play-by-play accumulates.** Each run adds up to 120 games the season's
   file doesn't hold yet, so older games keep their game-flow and shot
   charts.
@@ -449,10 +455,10 @@ explains why it works this way.
       `data/raw/player_game_logs/` etc., so backfills resume where they left off
 - [x] DuckDB warehouse with `raw` schema
 - [x] dbt staging (21 models), intermediate (1) and marts (19), plus salary
-      cap history and team code seeds; 172 dbt tests and 1,276 pytest cases.
+      cap history and team code seeds; 172 dbt tests and 1,397 pytest cases.
       CI runs ruff, mypy, `dbt build` and pytest against small committed
       fixtures cut from the real data (`data/fixtures/`), which cover every
-      era the tests check; the 28 tests that need all seasons are marked
+      era the tests check; the 35 tests that need all seasons are marked
       `full_warehouse` and run locally only
 - [x] Advanced metrics: per-possession ratings, usage and rate stats, four
       factors; shown on Players (All players > Advanced, and the Player tab)
@@ -462,10 +468,9 @@ explains why it works this way.
       rebound or turnover data
 - [x] Team payroll and per-player salaries vs salary cap, luxury tax and apron
       lines (Basketball-Reference, 1984-85 on; Finances page)
-- [x] Game predictions: Elo ratings, recent form and back-to-backs feeding
-      a ridge model, evaluated with a walk-forward backtest (`ml/`;
-      Predictions page). The public track record
-      starts with the 2026-27 season and grades each game once it is played
+- [x] Game predictions: team ratings and expected lineups, evaluated with a
+      walk-forward backtest and one held-out test (`ml/`; Predictions page).
+      The public track record starts with the 2026-27 season and grades each game once it is played
 - [x] Arcade team builder: a player impact model (ridge on on-court
       plus-minus, era-relative box-score rates) and a numpy season and playoff
       simulator

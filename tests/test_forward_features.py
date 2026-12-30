@@ -1,7 +1,7 @@
 """ml.features.forward_features: rest and form for games not played yet.
 
-The production model is fit on mart_game_features and served with these,
-so they must mean exactly what the mart means. The parity tests below are
+ridge-v2, the benchmark model, is fit on mart_game_features and served with
+these, so they must mean exactly what the mart means. The parity tests below are
 the main check: take games that have been played, work their features out
 forward as if they were still scheduled (from the games before them only),
 and compare with the mart's values for them. Synthetic tests pin the cases
@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ml import predict
+from ml import ridge_v2
 from ml.features import (
     FEATURE_COLUMNS,
     FORM_COLUMNS,
@@ -132,8 +132,8 @@ def test_an_empty_slate_gives_the_columns_and_no_rows():
 def test_the_forward_columns_are_the_mart_s_and_cover_what_is_served():
     assert set(REST_COLUMNS) | set(FORM_COLUMNS) <= set(FEATURE_COLUMNS)
     elo = {"home_elo_pre", "away_elo_pre", "elo_diff"}
-    assert set(predict.SERVED_COLUMNS) <= elo | set(REST_COLUMNS) | set(FORM_COLUMNS)
-    assert "is_neutral_site" not in predict.SERVED_COLUMNS
+    assert set(ridge_v2.SERVED_COLUMNS) <= elo | set(REST_COLUMNS) | set(FORM_COLUMNS)
+    assert "is_neutral_site" not in ridge_v2.SERVED_COLUMNS
 
 
 # -- parity with mart_game_features ---------------------------------------------

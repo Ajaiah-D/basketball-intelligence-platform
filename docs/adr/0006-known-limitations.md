@@ -47,16 +47,22 @@ current architecture:
    later conferences. Standings and conference views for those seasons are
    wrong for those teams.
 
-4. **The prediction model's calibration has two measured flaws.** The
-   published win probabilities turn a predicted margin into a probability
-   with a spread (`PREDICTION_MARGIN_SD` in `core/constants.py`) of 13.5
-   points, while the walk-forward backtest's log-loss optimum is about
-   12.0. The cost is small (log loss 0.6168 against 0.6160), but the
-   probabilities are a little too cautious. On the same holdout the model
-   also over-predicts the home side's margin by about 1.1 points. Both were
-   measured on 2026-10-22 and left unchanged: changing either changes every
-   published probability, so it needs its own decision and a new
-   `model_version`.
+4. **The prediction model does not know who is injured.** `lineup-v3`
+   (`0012-lineup-based-prediction-model.md`) estimates who will play from
+   box scores alone. A player ruled out today still counts until he has
+   missed a game, a traded player counts for his old team until he appears
+   for the new one, and a rookie is unknown until his first game. Picks made
+   days ahead can't see the games in between either. Its probabilities are
+   also still a little too cautious: on 2023-24 to 2026-12-28 the spread it
+   fits is about 13.1 points and the best one was 11.9, which costs 0.0006
+   log loss. At a neutral site only the team rating drops the home edge; the
+   final fit has a home-edge column of its own that it keeps, and with 11
+   such games since 2005-06 there is nothing to tune that on.
+
+   Until December 2026 this entry recorded two flaws in the earlier models,
+   a fixed spread of 13.5 points and home margins predicted about 1 point
+   too high. `lineup-v3` fits its spread each season, and its home margins
+   were 0.1 points too high on those same games against 1.3 for `ridge-v2`.
 
 5. **Play-by-play only accumulates from October 2026 on.** Each refresh
    now adds the season's games it doesn't hold yet (up to 120 a run).
@@ -101,9 +107,8 @@ than continuing on an unofficial endpoint's implicit tolerance.
 
 Limitation 3 is fixed by splitting the affected codes' rows in
 `team_codes.csv` by season, which visibly changes old standings.
-Limitation 4 is a model change: refit the spread and the home edge, bump
-`model_version`, and let the track record show the new version
-separately. Limitation 5 is a backfill run, limited by the API's rate
+Limitation 4 needs a source of injury reports from before each game, going
+back several seasons so the model can be fitted and tested with them. Limitation 5 is a backfill run, limited by the API's rate
 rather than by code.
 Limitation 6 is inherent to the source before 2007-08: on/off there
 would need lineups rebuilt from play-by-play (possession-level

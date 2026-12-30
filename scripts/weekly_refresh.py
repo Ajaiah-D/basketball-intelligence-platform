@@ -8,10 +8,10 @@ run deletes the copy and leaves the real warehouse - and the published
 release - exactly as last week's run left them.
 
 ingest, load_duckdb and dbt_build are fatal - everything after them is
-built on what they produce. The payroll scrape and the Arcade's
-player-impact refit are not: a week-old payroll parquet or a week-old impact
-table is a much smaller problem than the skipped predictions and unpublished
-warehouse that blocking on them would cause. See build().
+built on what they produce. The payroll scrape, the Arcade's player-impact
+refit and the predictions are not: a week-old payroll parquet, a week-old
+impact table or a day without new picks is a much smaller problem than the
+unpublished warehouse that blocking on them would cause. See build().
 
 Meant to be run by a local Windows Task Scheduler job. stats.nba.com blocks
 traffic from cloud/datacenter IP ranges (AWS, Azure, GCP, and GitHub Actions
@@ -358,9 +358,10 @@ def payroll_steps(warehouse: Path) -> list[tuple]:
 def build(run: dict, warehouse: Path, log_dir: Path, *, dry_run: bool = False) -> bool:
     """Run every pipeline step against `warehouse` (the copy).
 
-    Returns whether every required step passed; the two non-fatal steps'
-    results go in run["payroll_ok"] / run["player_impact_ok"]. dry_run tells
-    the steps (BIP_DRY_RUN=1) not to touch committed files.
+    Returns whether every required step passed; the three non-fatal steps'
+    results go in run["payroll_ok"], run["player_impact_ok"] and
+    run["predict_ok"]. dry_run tells the steps (BIP_DRY_RUN=1) not to touch
+    committed files.
     """
     dbt_dir = PROJECT_ROOT / "dbt" / "basketball_intelligence"
     where: dict[str, Any] = {"warehouse": warehouse, "log_dir": log_dir, "dry_run": dry_run}
@@ -434,11 +435,27 @@ def build(run: dict, warehouse: Path, log_dir: Path, *, dry_run: bool = False) -
             run, [("player_impact", [PYTHON, "-m", "ml.player_impact"], None)], **where
         )
 
+    # Predicting is NON-FATAL as well: the model refuses to run on a history
+    # it can't trust (ml.lineup_model), and that must not keep last night's
+    # games off the site. But a step that failed may have died halfway, with
+    # its rows in the history and not in the table or the other way round,
+    # so both are put back first. If that can't be done the run fails:
+    # half a batch of picks must never be published.
+    if ok:
+        run["predict_ok"] = run_steps(
+            run, [("predict", [PYTHON, "-m", "ml.predict"], None)], **where
+        )
+        if not run["predict_ok"]:
+            log.warning("   no new predictions this run; the earlier ones stay")
+            ok = timed(
+                run, "undo_predictions", lambda: undo_predictions(warehouse, dry_run=dry_run)
+            )
+
+    # Grading reads the published picks, so it runs with or without new ones.
     if ok:
         ok = run_steps(
             run,
             [
-                ("predict", [PYTHON, "-m", "ml.predict"], None),
                 ("score_predictions", [PYTHON, "-m", "ml.evaluate"], None),
                 ("write_metadata", [PYTHON, "scripts/write_metadata.py"], None),
             ],
@@ -652,24 +669,34 @@ def git(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-def commit_status(run_ok: bool, payroll_ok: bool | None, player_impact_ok: bool | None) -> str:
+def commit_status(
+    run_ok: bool,
+    payroll_ok: bool | None,
+    player_impact_ok: bool | None,
+    predict_ok: bool | None = None,
+) -> str:
     """The status word for the refresh commit message.
 
     A non-fatal step that failed (False, not None = never attempted) is
     named in it, so a run that is "ok" overall still says what it carried
-    over from last week.
+    over from the last one.
     """
     if not run_ok:
         return "FAILED"
     failed = [
         name
-        for name, step_ok in (("payroll", payroll_ok), ("player_impact", player_impact_ok))
+        for name, step_ok in (
+            ("payroll", payroll_ok),
+            ("player_impact", player_impact_ok),
+            ("predict", predict_ok),
+        )
         if step_ok is False
     ]
     if not failed:
         return "ok"
     noun = "step" if len(failed) == 1 else "steps"
-    return f"ok ({' and '.join(failed)} {noun} failed)"
+    names = " and ".join([", ".join(failed[:-1]), failed[-1]] if failed[1:] else failed)
+    return f"ok ({names} {noun} failed)"
 
 
 def push_commits() -> str | None:
@@ -717,7 +744,9 @@ def commit_and_push(run: dict, *, with_history: bool = False) -> dict:
     started = time.monotonic()
     error = None
     try:
-        status = commit_status(run["ok"], run["payroll_ok"], run["player_impact_ok"])
+        status = commit_status(
+            run["ok"], run["payroll_ok"], run["player_impact_ok"], run.get("predict_ok")
+        )
         owned = [LAST_UPDATED_PATH, LOG_PATH]
         if with_history:
             # The source of truth for the public track record. A run that
@@ -849,10 +878,12 @@ def logging_to(path: Path) -> Iterator[None]:
 # warehouse - the same all-or-nothing rule as the copy. A publishing run
 # saves the CSV as it found it beside it (history.csv.pre-run) before any
 # step runs, and drops that snapshot the moment the warehouse asset is
-# uploaded. Any other ending - a failed step, a failed swap or upload, a
-# Ctrl+C - puts the CSV back from the snapshot. A run killed outright never
-# gets that far, so every run first restores from a snapshot it finds left
-# over.
+# uploaded. Any other ending - a failed required step, a failed swap or
+# upload, a Ctrl+C - puts the CSV back from the snapshot. A run killed
+# outright never gets that far, so every run first restores from a snapshot
+# it finds left over. A failed predict step doesn't end the run, so its rows
+# are taken back at once (undo_predictions) and the run publishes without
+# new ones.
 #
 # The snapshot file is one marker line, then the CSV's bytes: "present\n"
 # followed by them, or just "absent\n" when there was no CSV yet.
@@ -893,26 +924,61 @@ def restore_history(snapshot: bytes | None) -> bool:
     return True
 
 
+def read_snapshot() -> bytes | None:
+    """The history as snapshot_path() holds it, None for "there was none".
+    FileNotFoundError without a snapshot, ValueError if it isn't one."""
+    path = snapshot_path()
+    saved = path.read_bytes()
+    if saved == _ABSENT:
+        return None
+    if saved.startswith(_PRESENT):
+        return saved[len(_PRESENT) :]
+    raise ValueError(f"{path} is not a history snapshot; fix or delete it by hand")
+
+
 def roll_back_history() -> bool | None:
     """Restore the history from snapshot_path() and delete the snapshot.
 
     Returns None when there is no snapshot, else whether the CSV changed. A
     snapshot it can't read raises ValueError and is left in place.
     """
-    path = snapshot_path()
     try:
-        saved = path.read_bytes()
+        snapshot = read_snapshot()
     except FileNotFoundError:
         return None
-    if saved == _ABSENT:
-        snapshot = None
-    elif saved.startswith(_PRESENT):
-        snapshot = saved[len(_PRESENT) :]
-    else:
-        raise ValueError(f"{path} is not a history snapshot; fix or delete it by hand")
     changed = restore_history(snapshot)
-    path.unlink()
+    snapshot_path().unlink()
     return changed
+
+
+def reload_predictions(warehouse: Path) -> None:
+    """Make main.predictions in `warehouse` hold exactly the history's rows."""
+    from ml.predict import CREATE_TABLE, load_history
+
+    con = duckdb.connect(str(warehouse))
+    try:
+        if HISTORY_PATH.is_file():
+            load_history(con, HISTORY_PATH)
+        else:
+            con.execute(CREATE_TABLE)
+            con.execute("delete from predictions")
+    finally:
+        con.close()
+
+
+def undo_predictions(warehouse: Path, *, dry_run: bool) -> str | None:
+    """After a failed predict step: the history as the run found it, and the
+    copy's table rebuilt from it; an error, or None.
+
+    The snapshot stays, for a run that fails later on. A dry run has none
+    and needs none: it never appends to the history."""
+    try:
+        if not dry_run and restore_history(read_snapshot()):
+            log.warning("   took back the rows the failed step had added to %s", HISTORY_PATH)
+        reload_predictions(warehouse)
+    except (OSError, ValueError, duckdb.Error) as exc:
+        return f"could not take back the failed step's predictions: {exc}"
+    return None
 
 
 def drop_snapshot(run: dict) -> None:
@@ -977,7 +1043,15 @@ def refresh(publishing: bool) -> int:
     if not publishing:
         run["dry_run"] = True
     run["log"] = _display(log_dir / "refresh.log")
-    run.update({"steps": [], "payroll_ok": None, "player_impact_ok": None, "ok": False})
+    run.update(
+        {
+            "steps": [],
+            "payroll_ok": None,
+            "player_impact_ok": None,
+            "predict_ok": None,
+            "ok": False,
+        }
+    )
     warehouse = paths.warehouse_path()
     copy = next_path(warehouse)
 
@@ -1050,7 +1124,7 @@ def refresh(publishing: bool) -> int:
         failed = [s["step"] for s in run["steps"] if not s["ok"]]
         log.info(
             "Refresh %s%s; step logs in %s",
-            commit_status(ok, run["payroll_ok"], run["player_impact_ok"]),
+            commit_status(ok, run["payroll_ok"], run["player_impact_ok"], run["predict_ok"]),
             f" (failed: {', '.join(failed)})" if failed else "",
             log_dir,
         )

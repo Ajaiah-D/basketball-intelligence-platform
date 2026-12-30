@@ -137,10 +137,15 @@ To change it, delete and redeploy with the same address and secrets:
   live app checks a version marker next to the Release asset hourly and
   re-downloads on its own when it changes, so new *data* needs no manual
   reboot (new *code* sometimes does; see "Shipping a code change" above).
-  Two steps are allowed to fail without stopping the run: the salary scrape
-  and the player impact scoring. The rest of the refresh still publishes
-  (the warehouse keeps last week's salary or impact tables), and each
-  failure is recorded in the run log (`payroll_ok`, `player_impact_ok`).
+  Three steps are allowed to fail without stopping the run: the salary
+  scrape, the player impact scoring and the game predictions. The rest of
+  the refresh still publishes (the warehouse keeps last week's salary or
+  impact tables, and the picks already published), and each failure is
+  recorded in the run log (`payroll_ok`, `player_impact_ok`, `predict_ok`),
+  named in the commit message and noted by `scripts/health_check.py`. A
+  failed predict step's rows are taken back out of the history and the
+  warehouse before publishing (`undo_predictions`); if that fails, so does
+  the run.
 
   The warehouse is built in a copy (`warehouse/next/basketball.duckdb`) and
   only swapped onto `basketball.duckdb` once every required step passed, so

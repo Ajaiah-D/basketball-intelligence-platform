@@ -6,6 +6,9 @@
 -- away sides have been swapped wholesale, so none of them can catch an
 -- inversion. Checking the home side against the source's own away flag can:
 -- for every game the feed orients, the home team must not be the away team.
+-- For a neutral game, which the results feed leaves unoriented, the
+-- schedule's home team is the reference: predictions are made for that side,
+-- so a swapped result grades a right pick as a miss.
 
 select game_id, 'duplicate game' as problem
 from {{ ref('fct_team_game') }}
@@ -31,3 +34,10 @@ from {{ ref('fct_team_game') }} f
 join {{ ref('stg_team_game_logs') }} s
   on f.game_id = s.game_id and s.team_id = f.home_team_id
 where not f.is_neutral_site and s.is_away_game
+
+union all
+
+select f.game_id, 'home side is not the schedule''s' as problem
+from {{ ref('fct_team_game') }} f
+join {{ ref('stg_schedule') }} s on s.game_id = f.game_id
+where f.is_neutral_site and f.home_team_id <> s.home_team_id

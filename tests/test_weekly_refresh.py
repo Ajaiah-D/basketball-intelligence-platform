@@ -298,7 +298,12 @@ def test_commit_status_wording():
     assert wr.commit_status(True, None, None) == "ok"
     assert wr.commit_status(True, False, True) == "ok (payroll step failed)"
     assert wr.commit_status(True, True, False) == "ok (player_impact step failed)"
+    assert wr.commit_status(True, True, True, False) == "ok (predict step failed)"
+    assert wr.commit_status(True, False, False, False) == (
+        "ok (payroll, player_impact and predict steps failed)"
+    )
     assert wr.commit_status(False, False, None) == "FAILED"
+    assert wr.commit_status(False, True, True, False) == "FAILED"
 
 
 # -- building in a copy ------------------------------------------------------
@@ -677,6 +682,112 @@ def _predict_appends(env):
 
 def _added(out) -> tuple[str, ...]:
     return next(args for args in out["git"] if args[0] == "add")
+
+
+@pytest.fixture
+def reloaded(monkeypatch):
+    """The fake warehouse is not a database, so record the table's reload.
+    Each entry is the history as it was then: what the table would hold."""
+    seen: list[bytes] = []
+    monkeypatch.setattr(
+        wr, "reload_predictions", lambda warehouse: seen.append(wr.HISTORY_PATH.read_bytes())
+    )
+    return seen
+
+
+@pytest.mark.parametrize("how", ["fails", "times out"])
+def test_a_failed_predict_step_publishes_without_its_picks(fake_run, env, reloaded, how):
+    # The worst moment to die: its rows are already in the history.
+    after = _predict_appends(env)
+    if how == "fails":
+        out = fake_run("predict", after=after, output={"predict": "ValueError: no 2001-02\n"})
+    else:
+        out = fake_run(timeouts=("predict",))
+    assert out["exit"] == 0
+    assert out["run"]["ok"] is True
+    assert out["run"]["predict_ok"] is False
+    # The past picks are still graded, and the data goes out.
+    for step in ("score_predictions", "write_metadata", "publish_release", "publish_version"):
+        assert step in out["ran"], step
+    assert env["warehouse"].read_bytes() == NEW
+    # Neither the committed history nor the published table has the new rows.
+    assert env["history"].read_bytes() == HISTORY
+    assert reloaded == [HISTORY]
+    assert not wr.snapshot_path().exists()
+    # And it is visible: the commit, the run line, the run's own log.
+    assert out["commits"][0].startswith("Weekly refresh: ok (predict step failed) ")
+    (failed,) = [s for s in out["run"]["steps"] if not s["ok"]]
+    assert failed["step"] == "predict"
+    if how == "fails":
+        assert "no 2001-02" in failed["error"]
+    refresh_log = (env["logs"].parent / out["run"]["log"]).read_text()
+    assert "no new predictions this run" in refresh_log
+
+
+def test_a_good_predict_step_is_recorded_and_not_undone(fake_run, env, reloaded):
+    out = fake_run(after=_predict_appends(env))
+    assert out["run"]["predict_ok"] is True
+    assert reloaded == []
+
+
+@pytest.mark.parametrize("broken", ["restore_history", "reload_predictions"])
+def test_half_a_batch_that_cannot_be_undone_is_never_published(
+    fake_run, env, reloaded, monkeypatch, broken
+):
+    real = wr.restore_history
+    calls: list[int] = []
+
+    def fails_once(*args):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(*args)
+
+    monkeypatch.setattr(wr, broken, fails_once)
+    out = fake_run("predict", after=_predict_appends(env))
+    assert out["exit"] == 1
+    assert out["run"]["ok"] is False
+    (undo,) = [s for s in out["run"]["steps"] if s["step"] == "undo_predictions"]
+    assert "disk full" in undo["error"]
+    assert "publish_release" not in out["ran"]
+    assert env["warehouse"].read_bytes() == OLD
+    # The end-of-run rollback puts the history back, and it isn't committed.
+    assert env["history"].read_bytes() == HISTORY
+    assert "data/predictions/history.csv" not in _added(out)
+
+
+def test_a_failure_after_a_failed_predict_still_rolls_back(fake_run, env, reloaded):
+    out = fake_run("predict", "write_metadata", after=_predict_appends(env))
+    assert out["run"]["ok"] is False
+    assert env["history"].read_bytes() == HISTORY
+    assert not wr.snapshot_path().exists()
+
+
+def test_a_dry_run_with_a_failed_predict_step_leaves_the_history(fake_run, env, reloaded):
+    out = fake_run("predict", argv=("--no-publish",))
+    assert out["exit"] == 0
+    assert out["run"]["predict_ok"] is False
+    assert env["history"].read_bytes() == HISTORY
+    assert reloaded == [HISTORY]
+
+
+def test_reloading_makes_the_table_match_the_history(env, tmp_path):
+    from ml.predict import CREATE_TABLE, PREDICTION_COLUMNS
+
+    db = tmp_path / "real.duckdb"
+    row = "1,ridge-v2,2026-12-01 10:00:00.000000,{},2026-27,2026-12-02,1,2,3.5,0.6"
+    values = "'x','lineup-v3',now()::timestamp,'half',null,null,null,null,null,null"
+    with duckdb.connect(str(db)) as con:
+        con.execute(CREATE_TABLE)
+        con.execute(f"insert into predictions values ({values})")
+    env["history"].write_text(",".join(PREDICTION_COLUMNS) + "\n" + row.format("kept") + "\n")
+    wr.reload_predictions(db)
+    with duckdb.connect(str(db)) as con:
+        assert con.execute("select game_id from predictions").fetchall() == [("kept",)]
+    env["history"].unlink()
+    wr.reload_predictions(db)
+    with duckdb.connect(str(db)) as con:
+        assert con.execute("select count(*) from predictions").fetchone() == (0,)
 
 
 def test_a_published_run_keeps_and_commits_its_predictions(fake_run, env):

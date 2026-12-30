@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 
 from core import io as core_io
-from ml import predict
+from ml import predict, ridge_v2
 from ml.predict import (
     MODEL_VERSION,
     PREDICTION_COLUMNS,
@@ -324,16 +324,16 @@ def test_the_slate_leaves_out_games_without_both_teams(season_slate):
 
 
 def test_the_slate_gets_every_served_column(con, season_slate):
-    rows = predict.slate_features(con, season_slate)
+    rows = ridge_v2.slate_features(con, season_slate)
     assert len(rows) == len(season_slate)
     assert rows["game_id"].is_unique
-    assert set(predict.SERVED_COLUMNS) <= set(rows.columns)
+    assert set(ridge_v2.SERVED_COLUMNS) <= set(rows.columns)
     assert rows[["home_elo_pre", "away_elo_pre"]].notna().all().all()
     assert rows["home_back_to_back"].notna().all()
 
 
 def test_a_team_on_consecutive_scheduled_days_is_on_a_back_to_back(con, season_slate):
-    rows = predict.slate_features(con, season_slate)
+    rows = ridge_v2.slate_features(con, season_slate)
     rows["game_date"] = pd.to_datetime(rows["game_date"])
     sides = pd.concat(
         [
@@ -354,10 +354,15 @@ def test_a_team_on_consecutive_scheduled_days_is_on_a_back_to_back(con, season_s
     assert (sides.loc[following, "b2b"] == (gap[following] == 1)).all()
 
 
+# The fixtures CI builds from hold four seasons; the model needs all of them.
+# tests/test_lineup_model.py covers serving on a synthetic league there.
+@pytest.mark.full_warehouse
 def test_fit_and_predict_serves_the_new_model(con, season_slate):
-    through = pd.Timestamp(season_slate["game_date"].min()).date() + pd.Timedelta(days=6)
-    out = predict.fit_and_predict(con, through)
-    assert len(out) > 0
-    assert set(out["model_version"]) == {MODEL_VERSION} == {"ridge-v2"}
+    first = pd.Timestamp(season_slate["game_date"].min()).date()
+    through = first + pd.Timedelta(days=6)
+    out = predict.fit_and_predict(con, through, as_of=first)
+    assert sorted(out["game_id"]) == sorted(predict.upcoming_slate(con, through, first)["game_id"])
+    assert list(out.columns) == list(PREDICTION_COLUMNS)
+    assert set(out["model_version"]) == {MODEL_VERSION} == {"lineup-v3"}
     assert out["predicted_margin"].notna().all()
     assert out["win_probability"].between(0, 1).all()
